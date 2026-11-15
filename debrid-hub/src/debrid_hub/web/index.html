@@ -28,7 +28,11 @@
   /* Topbar */
   header{position:sticky;top:0;z-index:20;background:rgba(14,17,22,.92);
     backdrop-filter:blur(8px);border-bottom:1px solid var(--line)}
-  .top{display:flex;align-items:center;gap:16px;height:60px}
+  /* The header is a toolbar, not reading content -- it doesn't need to share
+     the content grid's 1180px cap, and forcing it to caused Debug/Keys to
+     overflow off the right edge on any window narrower than ~1400px. */
+  header .wrap{max-width:1600px}
+  .top{display:flex;align-items:center;gap:10px;height:60px;min-width:0}
   .brand{display:flex;align-items:center;gap:10px;font-weight:650;letter-spacing:.2px;font-size:16px}
   .glyph{width:24px;height:24px;border-radius:6px;overflow:hidden;flex:none;
     display:grid;place-items:center;background:var(--panel2)}
@@ -44,9 +48,10 @@
     line-height:1;padding:5px 7px;opacity:.5;filter:grayscale(.6)}
   .lang-btn.on{background:var(--panel);opacity:1;filter:none}
   .lang-btn:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
-  .dots{display:flex;gap:12px;margin-left:6px}
-  .dot{display:flex;align-items:center;gap:6px;color:var(--muted);font-size:12px;font-family:var(--mono)}
-  .dot i{width:7px;height:7px;border-radius:50%;background:var(--muted);display:inline-block}
+  .dots{display:flex;gap:9px;margin-left:6px;flex:none}
+  .dot{display:flex;align-items:center;gap:5px;color:var(--muted);font-size:11px;font-family:var(--mono);
+    text-transform:uppercase}
+  .dot i{width:7px;height:7px;border-radius:50%;background:var(--muted);display:inline-block;flex:none}
   .dot.up i{background:var(--accent);box-shadow:0 0 8px var(--accent)}
   .dot.down i{background:var(--danger)}
   .spacer{flex:1}
@@ -294,6 +299,20 @@
   .modal-actions{display:flex;justify-content:flex-end;gap:10px;margin-top:18px}
   .cfg-rm[disabled]{opacity:.35;cursor:default}
 
+  /* Between full desktop and the phone breakpoint below: the header has grown
+     a lot of buttons over time, so on a plain laptop-width window (not just a
+     phone) they were running off the right edge. Drop button text (icons +
+     tooltips carry the same info, same pattern the phone tier already used)
+     well before that happens. */
+  @media (max-width:1300px){
+    .brand small{display:none}
+    .iconbtn span{display:none}
+    .iconbtn{padding:0 9px}
+  }
+  @media (max-width:1010px){
+    .dots{display:none}
+  }
+
   @media (max-width:760px){
     :root{--grid:26px minmax(0,1fr) 42px 56px 68px}
     .thead .col-host,.thead .col-kind,.row .col-host,.row .col-kind{display:none}
@@ -417,6 +436,10 @@
     <div class="spacer"></div>
     <button class="ghost" id="clearSel" data-i18n="btn_clear">Clear</button>
     <button class="ghost danger" id="delSel" data-i18n="btn_delete">Delete</button>
+    <button class="ghost" id="copyJdClipboard" hidden>
+      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+        <rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg>
+      <span data-i18n="btn_copy_jd2">Copy for JD2</span></button>
     <button class="primary" id="copyJd">
       <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
         <rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg>
@@ -488,6 +511,18 @@
   </div>
 </div>
 
+<div class="modal" id="addResultModal" hidden>
+  <div class="modal-card">
+    <div class="modal-head"><b data-i18n="add_result_title">Add result</b>
+      <button class="iconbtn" id="addResultClose" data-i18n-title="title_close" title="Close">✕</button></div>
+    <p class="modal-note" data-i18n="add_result_note">The exact call and response from the extension, so you can see what actually happened.</p>
+    <div id="addResultBody"></div>
+    <div class="modal-actions">
+      <button class="ghost" id="addResultDone" data-i18n="btn_close">Close</button>
+    </div>
+  </div>
+</div>
+
 <div class="toast" id="toast"></div>
 <div class="busy" id="busy" hidden><div class="spinner"></div><div id="busyMsg"></div></div>
 
@@ -552,6 +587,10 @@ const I18N = {
     show_more_sections: 'Show more sections ({n} left)',
     detail_unknown: 'Unknown', detail_no_sources: 'No sources found from your extensions.', detail_sources: 'Sources ({n})',
     detail_select_episode: 'Select an episode to see its sources.',
+    add_result_title: 'Add result',
+    add_result_note: 'The exact call and response from the extension, so you can see what actually happened.',
+    add_result_request: 'Request', add_result_response: 'Response',
+    add_result_error: 'No response reached the server',
     title_favorite: 'Add to favorites', title_unfavorite: 'Remove from favorites',
     favorites_title: 'Favorites ({n})', toast_favorite_failed: 'Favorite failed: {msg}',
     btn_add_source: 'Add', adding_ellipsis: 'Adding…',
@@ -624,6 +663,10 @@ const I18N = {
     show_more_sections: 'Afficher plus de sections ({n} restantes)',
     detail_unknown: 'Inconnu', detail_no_sources: 'Aucune source trouvée via vos extensions.', detail_sources: 'Sources ({n})',
     detail_select_episode: 'Sélectionnez un épisode pour voir ses sources.',
+    add_result_title: 'Résultat de l\'ajout',
+    add_result_note: 'L\'appel exact et la réponse de l\'extension, pour voir ce qu\'il s\'est vraiment passé.',
+    add_result_request: 'Requête', add_result_response: 'Réponse',
+    add_result_error: 'Aucune réponse du serveur',
     title_favorite: 'Ajouter aux favoris', title_unfavorite: 'Retirer des favoris',
     favorites_title: 'Favoris ({n})', toast_favorite_failed: 'Échec favori : {msg}',
     btn_add_source: 'Ajouter', adding_ellipsis: 'Ajout…',
@@ -708,7 +751,7 @@ async function loadProviders(){
   d.providers.forEach(p => CAPS[p.name] = p.capabilities || []);
   $('#keybtn').style.display = AUTH ? '' : 'none';
   $('#dots').innerHTML = d.providers.map(p =>
-    `<span class="dot ${p.healthy?'up':'down'}"><i></i>${esc(p.name)}</span>`).join('') ||
+    `<span class="dot ${p.healthy?'up':'down'}" title="${esc(p.name)} ${p.healthy?'✓':'✕'}"><i></i>${esc(p.name.slice(0,2))}</span>`).join('') ||
     `<span class="dot">${t('no_providers_configured')}</span>`;
 }
 
@@ -718,10 +761,15 @@ async function loadWatchFolder(){
 }
 function syncTrayButton(){
   const btn=$('#copyJd'); if(!btn || btn.disabled) return;
+  const clipBtn=$('#copyJdClipboard');
   btn.dataset.mode = WATCH.enabled ? 'folder' : 'clipboard';
   btn.innerHTML = WATCH.enabled
     ? `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 21h14"/></svg> ${esc(t('btn_start_download'))}`
     : `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg> ${esc(t('btn_copy_jd2'))}`;
+  // Watch-folder mode is the primary tray button ("Start Download"); the
+  // plain clipboard option stays available alongside it as a secondary
+  // button, rather than replacing it -- the user wants both, not a toggle.
+  if(clipBtn) clipBtn.hidden = !WATCH.enabled;
 }
 
 async function loadLinks(refresh){
@@ -1137,6 +1185,14 @@ $('#copyJd').onclick=async()=>{
   }catch(e){ toast(t('toast_failed',{msg:e.message}),true); }
   finally{ btn.disabled=false; syncTrayButton(); }
 };
+$('#copyJdClipboard').onclick=async()=>{
+  const ids=[...SELECTED]; if(!ids.length) return;
+  const btn=$('#copyJdClipboard'); const orig=btn.innerHTML;
+  btn.disabled=true; btn.textContent=t('copy_jd2_resolving');
+  try{ await copyToClipboard(ids, btn); }
+  catch(e){ toast(t('toast_failed',{msg:e.message}),true); }
+  finally{ btn.disabled=false; btn.innerHTML=orig; }
+};
 
 /* Expand / collapse every group */
 $('#expandAll').onclick=()=>{
@@ -1335,11 +1391,12 @@ function refreshFavoritesSection(){
 }
 
 function setView(v){
+  const switchedToLibrary = v==='library' && VIEW!=='library';
   VIEW=v;
   $('#libraryView').hidden = v!=='library';
   $('#discoverView').hidden = v!=='discover';
   document.querySelectorAll('.view-tab').forEach(b=>b.classList.toggle('on', b.dataset.view===v));
-  if(v==='library'){ updateTray(); }
+  if(v==='library'){ updateTray(); if(switchedToLibrary) loadLinks(true); }
   else{ $('#tray').classList.remove('show'); if(!DISCOVER_LOADED){ DISCOVER_LOADED=true; loadDiscoverSections(); } }
 }
 document.querySelectorAll('.view-tab').forEach(b=>b.onclick=()=>setView(b.dataset.view));
@@ -1479,7 +1536,8 @@ function srcListHtml(streams){
         <div class="src-desc">${esc(s.description||'')}</div>
       </div>
       <div class="src-size">${s.size?human(s.size):''}</div>
-      <button class="primary" data-token="${esc(s.token)}" style="height:32px;padding:0 12px;flex:none">${esc(t('btn_add_source'))}</button>
+      <button class="primary" data-token="${esc(s.token)}" data-addon="${esc(s.addon_name||'')}" data-name="${esc(s.name||'')}"
+        style="height:32px;padding:0 12px;flex:none">${esc(t('btn_add_source'))}</button>
     </div>`).join('') : `<div class="state" style="padding:16px 0">${esc(t('detail_no_sources'))}</div>`;
   return `<h3>${esc(t('detail_sources',{n:streams.length}))}</h3>${srcHtml}`;
 }
@@ -1547,12 +1605,19 @@ $('#detailBody').addEventListener('click', async e=>{
   if(favBtn){ await handleFavClick(favBtn); return; }
   const addBtn=e.target.closest('button[data-token]');
   if(addBtn){
-    const token=addBtn.dataset.token; addBtn.disabled=true; const orig=addBtn.textContent; addBtn.textContent=t('adding_ellipsis');
+    const token=addBtn.dataset.token, addonName=addBtn.dataset.addon||'', streamName=addBtn.dataset.name||'';
+    addBtn.disabled=true; const orig=addBtn.textContent; addBtn.textContent=t('adding_ellipsis');
     try{
       const r=await api('/api/discover/add',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({token})});
       if(r.ok) toast(t('toast_added'));
-      else toast(t('toast_add_failed_detail',{reason:r.detail || ('status '+r.status)}), true, 5000);
-    }catch(e){ toast(t('toast_add_failed',{msg:e.message}), true, 5000); }
+      else{
+        openAddResult({addonName, streamName, token, response:r});
+        toast(t('toast_add_failed_detail',{reason:r.detail || ('status '+r.status)}), true, 5000);
+      }
+    }catch(e){
+      openAddResult({addonName, streamName, token, error:e.message});
+      toast(t('toast_add_failed',{msg:e.message}), true, 5000);
+    }
     finally{ addBtn.disabled=false; addBtn.textContent=orig; }
     return;
   }
@@ -1580,6 +1645,38 @@ $('#detailBody').addEventListener('click', async e=>{
 function closeDetail(){ $('#detailModal').hidden=true; DETAIL=null; }
 $('#detailClose').onclick=closeDetail;
 $('#detailModal').onclick=e=>{ if(e.target===$('#detailModal')) closeDetail(); };
+
+/* ---- Add-result popup: the exact call/response for a discover/add attempt,
+   so a failure (e.g. an addon's own debrid resolution failing) is visible
+   and inspectable instead of only flashing by as a toast. ---- */
+function openAddResult({addonName, streamName, token, response, error}){
+  const ok = response && response.ok;
+  const reqBlock = `<div class="dbg-call">
+      <div class="ln"><span class="m">POST</span> /api/discover/add</div>
+      <pre>${esc(JSON.stringify({token}, null, 2))}</pre>
+    </div>`;
+  const respBlock = error
+    ? `<div class="dbg-call"><div class="ln"><span class="st err">${esc(t('add_result_error'))}</span></div><pre>${esc(error)}</pre></div>`
+    : `<div class="dbg-call">
+        <div class="ln">→ <span class="st${ok?'':' err'}">${esc(String(response.status))}</span></div>
+        <pre>${esc(JSON.stringify(response, null, 2))}</pre>
+      </div>`;
+  $('#addResultBody').innerHTML = `
+    <p class="modal-note" style="margin-bottom:10px">
+      <span class="tag" style="background:var(--accent-dim);color:#d9fff8">${esc(addonName)}</span> ${esc(streamName)}
+    </p>
+    <div class="dbg-provider" style="border:none;padding:0">
+      <div style="font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:.4px;margin-bottom:6px">${esc(t('add_result_request'))}</div>
+      ${reqBlock}
+      <div style="font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:.4px;margin:12px 0 6px">${esc(t('add_result_response'))}</div>
+      ${respBlock}
+    </div>`;
+  $('#addResultModal').hidden=false;
+}
+function closeAddResult(){ $('#addResultModal').hidden=true; }
+$('#addResultClose').onclick=closeAddResult;
+$('#addResultDone').onclick=closeAddResult;
+$('#addResultModal').onclick=e=>{ if(e.target===$('#addResultModal')) closeAddResult(); };
 
 /* ---- Extensions settings ---- */
 async function refreshAddonsList(){
@@ -1623,7 +1720,7 @@ $('#addonsBtn').onclick=openAddons;
 $('#addonsClose').onclick=closeAddons; $('#addonsDone').onclick=closeAddons;
 $('#addonsModal').onclick=e=>{ if(e.target===$('#addonsModal')) closeAddons(); };
 document.addEventListener('keydown', e=>{
-  if(e.key==='Escape'){ closeDetail(); closeAddons(); }
+  if(e.key==='Escape'){ closeDetail(); closeAddons(); closeAddResult(); }
 });
 
 (async()=>{
