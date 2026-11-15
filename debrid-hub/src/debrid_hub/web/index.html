@@ -243,6 +243,12 @@
     transition:.2s;z-index:40;box-shadow:0 8px 30px rgba(0,0,0,.4)}
   .toast.show{opacity:1;transform:translateX(-50%)}
   .toast.err{border-color:#5a2b2b;color:#f2b8b8}
+  .busy{position:fixed;inset:0;z-index:60;background:rgba(6,9,12,.55);display:flex;
+    align-items:center;justify-content:center;flex-direction:column;gap:14px;color:var(--text);font-size:14px}
+  .busy[hidden]{display:none}
+  .spinner{width:38px;height:38px;border:4px solid var(--line);border-top-color:var(--text);
+    border-radius:50%;animation:dhspin .8s linear infinite}
+  @keyframes dhspin{to{transform:rotate(360deg)}}
 
   /* Config modal */
   .modal{position:fixed;inset:0;z-index:50;background:rgba(6,9,12,.66);
@@ -483,6 +489,7 @@
 </div>
 
 <div class="toast" id="toast"></div>
+<div class="busy" id="busy" hidden><div class="spinner"></div><div id="busyMsg"></div></div>
 
 <script>
 const $ = s => document.querySelector(s);
@@ -549,7 +556,7 @@ const I18N = {
     favorites_title: 'Favorites ({n})', toast_favorite_failed: 'Favorite failed: {msg}',
     btn_add_source: 'Add', adding_ellipsis: 'Adding…',
     toast_link_copied: 'Link copied', toast_resolve_failed: 'Resolve failed: {msg}',
-    toast_deleting: 'Deleting {n}…', toast_delete_failed: 'Delete failed: {msg}',
+    toast_deleting: 'Deleting {n}…', refreshing: 'Refreshing…', toast_delete_failed: 'Delete failed: {msg}',
     toast_deleted: 'Deleted {ok}{fail}', toast_deleted_fail_suffix: ' · {fail} failed',
     toast_copied_links: 'Copied {n} {link}{fails} — paste into JD2 (or it auto-catches)',
     toast_copy_failed_suffix: ' · {n} failed', toast_failed: 'Failed: {msg}',
@@ -621,7 +628,7 @@ const I18N = {
     favorites_title: 'Favoris ({n})', toast_favorite_failed: 'Échec favori : {msg}',
     btn_add_source: 'Ajouter', adding_ellipsis: 'Ajout…',
     toast_link_copied: 'Lien copié', toast_resolve_failed: 'Échec de la résolution : {msg}',
-    toast_deleting: 'Suppression de {n}…', toast_delete_failed: 'Échec de la suppression : {msg}',
+    toast_deleting: 'Suppression de {n}…', refreshing: 'Actualisation…', toast_delete_failed: 'Échec de la suppression : {msg}',
     toast_deleted: '{ok} supprimé(s){fail}', toast_deleted_fail_suffix: ' · {fail} échec(s)',
     toast_copied_links: '{n} {link} copié(s){fails} — collez dans JD2 (ou capture automatique)',
     toast_copy_failed_suffix: ' · {n} échec(s)', toast_failed: 'Échec : {msg}',
@@ -1033,12 +1040,14 @@ async function copyOne(btn){
 }
 
 /* ---- Delete ---- */
+function setBusy(msg){ const b=$('#busy'); if(!b) return;
+  if(msg){ $('#busyMsg').textContent=msg; b.hidden=false; } else b.hidden=true; }
 async function deleteIds(ids, label){
   ids=[...new Set(ids)];
   if(!ids.length) return;
   const msg = t('confirm_delete', {n:ids.length, s:ids.length!==1?'s':'', scope:label||''});
   if(!confirm(msg)) return;
-  toast(t('toast_deleting',{n:ids.length}));
+  setBusy(t('toast_deleting',{n:ids.length}));
   let ok=0, fail=0;
   try{
     const d=await api('/api/delete',{method:'POST',
@@ -1047,9 +1056,10 @@ async function deleteIds(ids, label){
       const r=(d.deleted||{})[id];
       if(r&&r.ok){ ok++; SELECTED.delete(id); } else fail++;
     }
-  }catch(e){ toast(t('toast_delete_failed',{msg:e.message}),true); return; }
+  }catch(e){ setBusy(null); toast(t('toast_delete_failed',{msg:e.message}),true); return; }
+  try{ setBusy(t('refreshing')); await loadLinks(true); }
+  finally{ setBusy(null); }
   toast(t('toast_deleted',{ok, fail:fail?t('toast_deleted_fail_suffix',{fail}):''}), fail>0);
-  await loadLinks(true);
 }
 
 /* ---- Selection / tray ---- */
