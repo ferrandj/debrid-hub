@@ -51,6 +51,8 @@ Key facts for agents:
 - `GET /api/config` / `PUT /api/config` / `DELETE /api/config/{provider}` — encrypted key management (never returns key values)
 - `POST /api/config/reload` — re-read the encrypted store from disk and rebuild live providers (pick up a key written out-of-band, e.g. via `docker compose exec`)
 - `GET /health` — liveness
+- `GET /api/download-folders?path=` / `POST /api/download-folders` `{path,name}` — browse/create folders under `DEBRID_HUB_DOWNLOAD_DIR` (paths relative to it, can't escape it)
+- `POST /api/downloads` `{ids:[...], folder:"..."}` — resolve + download server-side into that folder; `GET /api/downloads` progress; `POST /api/downloads/{id}/cancel`, `DELETE /api/downloads/{id}`, `POST /api/downloads/clear`
 - `GET|POST|DELETE /api/addons` — list/add/remove Stremio-protocol addon manifest URLs (encrypted, never returned)
 - `GET /api/discover/catalogs|catalog|search|meta|streams` — browse/search/enrich content across configured addons
 - `POST /api/discover/add` `{token:"..."}` — resolve a chosen stream (adds it to a debrid account for debrid-integrated addons)
@@ -68,4 +70,5 @@ Key facts for agents:
 - `src/debrid_hub/web/index.html` — self-contained web UI (series grouping + Discover UI live here)
 - `src/debrid_hub/store.py` / `config.py` — encrypted secret store (provider keys + addon URLs), settings
 - `src/debrid_hub/addons.py` — generic Stremio-protocol HTTP client (manifest/catalog/meta/stream)
+- `src/debrid_hub/downloader.py` — direct server-side downloads: path confinement, folder picker helpers, DownloadManager job queue
 - `src/debrid_hub/discover.py` — DiscoverHub: orchestrates addons.py + AddonStore, opaque stream tokens

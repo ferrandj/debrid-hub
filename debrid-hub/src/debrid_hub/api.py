@@ -10,6 +10,7 @@ from pydantic import BaseModel, Field
 
 from . import addons as addons_client
 from . import watchfolder
+from .downloader import DownloadManager, FolderError, list_folders, make_folder, safe_subpath
 from .aggregator import Aggregator, filter_sort
 from .config import Settings, get_settings
 from .discover import DiscoverHub
@@ -41,6 +42,22 @@ class WatchFolderDropRequest(BaseModel):
         default=None,
         description="Label for the dropped file, e.g. the item's display name. Sanitized and timestamped server-side.",
     )
+
+
+class DownloadRequest(BaseModel):
+    """Link ids to resolve and download, server-side, into a folder under
+    DEBRID_HUB_DOWNLOAD_DIR."""
+
+    ids: list[str] | None = Field(default=None, description="Opaque link ids to download.")
+    id: str | None = Field(default=None, description="A single link id (shorthand for ids=[id]).")
+    folder: str = Field(default="", description="Destination, relative to the download root ('' = the root).")
+
+
+class CreateFolderRequest(BaseModel):
+    """A new folder to create inside `path` (relative to the download root)."""
+
+    path: str = Field(default="", description="Parent folder, relative to the download root.")
+    name: str = Field(description="Name of the folder to create.")
 
 
 class ConfigRequest(BaseModel):
@@ -82,12 +99,14 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     agg = Aggregator(settings)
     discover = DiscoverHub(settings)
     cleaner = watchfolder.WatchFolderCleaner(settings)
+    downloads = DownloadManager(settings.download_dir, settings.download_concurrency)
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI):
         cleaner.start()
         yield
         await cleaner.stop()
+        await downloads.aclose()
         await agg.aclose()
         await discover.aclose()
 
@@ -96,6 +115,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     # and introspection -- standard FastAPI pattern, not used by any route.
     app.state.agg = agg
     app.state.discover = discover
+    app.state.downloads = downloads
 
     async def auth(authorization: str | None = Header(default=None)) -> None:
         if settings.api_key and authorization != f"Bearer {settings.api_key}":
@@ -257,6 +277,86 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         except Exception as exc:  # noqa: BLE001
             raise HTTPException(status_code=500, detail=f"{type(exc).__name__}: {exc}")
         return {"ok": True, "written": len(urls), "file": path.name, "errors": errors or None}
+
+    # -- Direct downloads: the server fetches files into a mounted folder ---
+    # No JDownloader2 involved: pick a folder under DEBRID_HUB_DOWNLOAD_DIR
+    # and Debrid Hub streams each resolved URL into it itself. Every folder
+    # path is relative to that root and can't escape it. See downloader.py.
+
+    def _require_downloads() -> None:
+        if not downloads.enabled:
+            raise HTTPException(status_code=400, detail="No download folder configured (set DEBRID_HUB_DOWNLOAD_DIR).")
+
+    @app.get("/api/download-folders", dependencies=[Depends(auth)])
+    async def download_folders(path: str = ""):
+        """Subfolders of `path` (relative to the download root), for the picker."""
+        if not downloads.enabled:
+            return {"enabled": False, "path": "", "parent": None, "folders": []}
+        try:
+            return {"enabled": True, **list_folders(settings.download_dir, path)}
+        except FolderError as exc:
+            raise HTTPException(status_code=400, detail=str(exc))
+
+    @app.post("/api/download-folders", dependencies=[Depends(auth)])
+    async def create_download_folder(body: CreateFolderRequest):
+        _require_downloads()
+        try:
+            return {"ok": True, "path": make_folder(settings.download_dir, body.path, body.name)}
+        except FolderError as exc:
+            raise HTTPException(status_code=400, detail=str(exc))
+        except OSError as exc:
+            raise HTTPException(status_code=500, detail=f"{type(exc).__name__}: {exc}")
+
+    @app.get("/api/downloads", dependencies=[Depends(auth)])
+    async def list_downloads():
+        return {"enabled": downloads.enabled, "jobs": downloads.jobs()}
+
+    @app.post("/api/downloads", dependencies=[Depends(auth)])
+    async def start_downloads(body: DownloadRequest):
+        """Resolve each id and queue a server-side download into `folder`.
+        Per-id failures (resolve errors) are reported in `errors`."""
+        _require_downloads()
+        ids = body.ids or ([body.id] if body.id else None)
+        if not ids:
+            raise HTTPException(status_code=400, detail="Provide 'id' or 'ids'.")
+        try:
+            safe_subpath(settings.download_dir, body.folder)
+        except FolderError as exc:
+            raise HTTPException(status_code=400, detail=str(exc))
+        try:
+            names = {l.id: l.name for l in await agg.list_links()}
+        except Exception:  # noqa: BLE001 -- names are only a nicety
+            names = {}
+        jobs: list[dict] = []
+        errors: dict[str, str] = {}
+        for link_id in ids:
+            try:
+                url = await agg.resolve(link_id)
+                jobs.append(downloads.enqueue(url, body.folder, names.get(link_id)).to_dict())
+            except Exception as exc:  # noqa: BLE001
+                errors[link_id] = f"{type(exc).__name__}: {exc}"
+        return {"ok": bool(jobs), "queued": len(jobs), "jobs": jobs, "errors": errors or None}
+
+    @app.post("/api/downloads/{job_id}/cancel", dependencies=[Depends(auth)])
+    async def cancel_download(job_id: str):
+        if not await downloads.cancel(job_id):
+            raise HTTPException(status_code=404, detail="Unknown download.")
+        return {"ok": True, "job": downloads.get(job_id).to_dict()}
+
+    @app.delete("/api/downloads/{job_id}", dependencies=[Depends(auth)])
+    async def remove_download(job_id: str):
+        """Forget a finished/failed/cancelled job (the file on disk is kept)."""
+        job = downloads.get(job_id)
+        if job is None:
+            raise HTTPException(status_code=404, detail="Unknown download.")
+        if not downloads.remove(job_id):
+            raise HTTPException(status_code=409, detail="Download still running -- cancel it first.")
+        return {"ok": True}
+
+    @app.post("/api/downloads/clear", dependencies=[Depends(auth)])
+    async def clear_downloads():
+        """Forget every finished/failed/cancelled job (files on disk are kept)."""
+        return {"ok": True, "removed": downloads.clear_finished()}
 
     # -- Discover: search/browse content via Stremio-protocol addons --------
     # Addon manifest URLs (which commonly embed a personal config token) are

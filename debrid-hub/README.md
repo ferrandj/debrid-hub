@@ -15,6 +15,7 @@ One place to see every link across your debrid accounts — **Real-Debrid, AllDe
 - **Manage downloads in place**: delete a single file, a whole season, or an entire series — or multi-select and delete in bulk — straight from the UI/CLI/API. Deletions hit each provider's own API.
 - Resolves the actual direct download URL on demand (links are metered/locked on some services, so this happens when you copy, not when you browse).
 - **JD2 tray**: tick several links, hit *Copy for JD2*, and every direct URL lands on your clipboard newline-separated. JDownloader2 monitors the clipboard by default, so it auto-catches them into the LinkGrabber — or just paste.
+- **Direct download to a folder**: set `DEBRID_HUB_DOWNLOAD_DIR` to a mounted folder, pick a (sub)folder from the tray, and **Download here** makes the server download the files straight into it — no JD2 needed, with a live progress panel. See [Direct download to a folder](#direct-download-to-a-folder-no-jd2).
 - **JD2 watch folder (alongside the clipboard, not instead of it)**: set `DEBRID_HUB_WATCH_DIR` to a folder mounted into the container and a second tray button, **Start Download**, appears next to Copy for JD2 — it writes a `.crawljob` file (JDownloader2's native link-container format, named after what you're downloading + a timestamp) straight into that folder, for JDownloader2's own **FolderWatch** extension to pick up. Optionally set `DEBRID_HUB_WATCH_CLEANUP_MINUTES` to auto-purge files from that folder once they're older than N minutes. See [JD2: clipboard or watch folder](#jd2-clipboard-or-watch-folder) below.
 - **Debug mode**: `?debug=true` on `/api/links`, `debrid-hub list --debug`, or the **🐛 Debug** button in the UI show the exact outbound request/response for every provider call that last listing made (secrets redacted) — for when a provider changes their API out from under you.
 - **Discover**: a separate tab that browses/searches content through **Stremio-protocol addons** you configure — metadata (posters, cast, descriptions) and, for debrid-integrated addons, sources you can push straight into a debrid account with one click. No Stremio app needed. See [Discover](#discover-content-via-stremio-addons) below.
@@ -155,6 +156,37 @@ than that many minutes — handy so leftover/ignored drop files don't pile up.
 This only prunes by file age; JD2's own FolderWatch settings control whether
 *it* deletes/moves a file after successfully importing it.
 
+## Direct download to a folder (no JD2)
+
+Want the files themselves, without JDownloader2 at all? Mount a folder into
+the container and point `DEBRID_HUB_DOWNLOAD_DIR` at it:
+
+```yaml
+volumes:
+  - /path/on/host/downloads:/downloads
+environment:
+  DEBRID_HUB_DOWNLOAD_DIR: "/downloads"
+  DEBRID_HUB_DOWNLOAD_CONCURRENCY: "2"   # optional, parallel downloads (default 2)
+```
+
+The tray then gets two more buttons:
+
+- **📁 /folder** — opens a folder picker rooted at `DEBRID_HUB_DOWNLOAD_DIR`:
+  browse into subfolders, create new ones, then **Use this folder**. The
+  choice is remembered in the browser.
+- **Download here** — resolves the selected links and has *the server* stream
+  each file straight into that folder, under its real filename.
+
+A **⬇ Downloads** button appears in the header (with a badge while anything
+is running) showing each download's progress, speed and status, with Cancel /
+Remove. Downloads run server-side, so they keep going if you close the page.
+Files are written as `<name>.part` and renamed only once complete; an
+existing file is never overwritten (`name (1).ext` instead); a cancelled or
+failed download leaves nothing behind. Every folder path the API accepts is
+relative to `DEBRID_HUB_DOWNLOAD_DIR` and can't escape it (`..` and symlinks
+pointing outside are rejected). The job list lives in memory — it's reset on
+restart, the files are not.
+
 ## CLI
 
 ```bash
@@ -194,6 +226,12 @@ Base URL `http://host:8080`. If `DEBRID_HUB_API_KEY` is set, send `Authorization
 | POST | `/api/delete` | body `{"ids":["…"]}` (or `{"id":"…"}`) → delete from provider; per-id `{"ok":true}`/`{"error":…}` |
 | GET | `/api/watchfolder` | whether a JD2 watch folder is configured + its cleanup interval |
 | POST | `/api/watchfolder/drop` | body `{"ids":["…"], "name":"…"}` → resolve and write a `.crawljob` file into the watch folder |
+| GET | `/api/download-folders?path=…` | subfolders of `path` (relative to `DEBRID_HUB_DOWNLOAD_DIR`) + whether direct download is enabled |
+| POST | `/api/download-folders` | body `{"path":"Movies","name":"2026"}` → create a folder |
+| GET | `/api/downloads` | server-side download jobs with progress |
+| POST | `/api/downloads` | body `{"ids":["…"], "folder":"Movies"}` → resolve and download into that folder |
+| POST | `/api/downloads/{id}/cancel` | cancel a running download (its partial file is deleted) |
+| DELETE | `/api/downloads/{id}` | forget a finished job (the file is kept) · `POST /api/downloads/clear` forgets all finished |
 | GET / POST / DELETE | `/api/addons` | list / add / remove content-discovery addons (encrypted, URL never returned) |
 | GET | `/api/discover/catalogs` \| `/catalog` \| `/search` \| `/meta` \| `/streams` | browse, search, and fetch metadata/sources across configured addons |
 | POST | `/api/discover/add` | resolve a chosen stream — for a debrid-integrated addon, adds it to the debrid account |

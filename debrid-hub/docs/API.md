@@ -193,6 +193,53 @@ several; a timestamp is always appended.
 same shape as `/api/resolve`/`/api/delete` — partial success still writes the
 file with whatever resolved.
 
+## Direct download (server-side, no JD2)
+
+Enabled by `DEBRID_HUB_DOWNLOAD_DIR`. The server resolves each link and
+streams the file into a folder under that root itself. Every `path`/`folder`
+below is **relative to the root** (`""` = the root, `/`-separated); anything
+resolving outside it (`..`, symlinks) is a `400`. Files are written to
+`<name>.part` and renamed when complete; existing files are never
+overwritten (`name (1).ext`). Jobs are kept in memory only.
+
+### `GET /api/download-folders?path=<rel>`
+```json
+{ "enabled": true, "path": "Movies", "parent": "", "folders": ["2025", "2026"] }
+```
+`parent` is `null` at the root. Hidden folders are omitted. When no download
+dir is configured: `{ "enabled": false, "path": "", "parent": null, "folders": [] }`.
+
+### `POST /api/download-folders`
+Request (`CreateFolderRequest`): `{ "path": "Movies", "name": "2026" }` →
+`{ "ok": true, "path": "Movies/2026" }`. The name is sanitized (no separators,
+no leading dot); creating an existing folder is not an error.
+
+### `POST /api/downloads`
+Request (`DownloadRequest`): `{ "ids": ["<id>", …], "folder": "Movies/2026" }`
+(or `{ "id": "<id>" }`). `400` if no download dir is configured or the folder
+is invalid.
+```json
+{ "ok": true, "queued": 1, "jobs": [ <job> ], "errors": null }
+```
+`errors` maps ids that failed to resolve to their message.
+
+### `GET /api/downloads`
+```json
+{ "enabled": true, "jobs": [ {
+  "id": "dl1", "name": "Film.2160p.mkv", "folder": "Movies/2026",
+  "status": "downloading", "size": 1395864371, "downloaded": 52428800,
+  "speed": 31457280, "error": null, "created": 1765152000.1, "finished": null
+} ] }
+```
+`status`: `queued` · `downloading` · `done` · `error` · `cancelled`. `size` is
+`null` when the host sends no `Content-Length`; `speed` is bytes/s. The direct
+URL is never returned.
+
+### `POST /api/downloads/{id}/cancel` · `DELETE /api/downloads/{id}` · `POST /api/downloads/clear`
+Cancel a queued/running job (partial file deleted) · forget a finished job
+(`409` while still running) · forget all finished jobs. Files on disk are
+never deleted by forgetting a job.
+
 ### `GET /health`
 Liveness. `{ "status": "ok", "providers": ["torbox","mock"] }`
 

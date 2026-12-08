@@ -19,6 +19,8 @@ class Settings:
     secret_key: str = ""         # master key for the store (else auto-generated)
     watch_dir: str = ""          # folder (mount a volume here) to drop JD2 link files into
     watch_cleanup_minutes: int = 0   # purge dropped files older than this many minutes; 0 disables
+    download_dir: str = ""       # root folder (mount a volume here) for server-side downloads
+    download_concurrency: int = 2    # how many server-side downloads run at once
 
 
 def _flag(name: str) -> bool:
@@ -45,5 +47,7 @@ def get_settings() -> Settings:
         data_dir=default_data_dir(),
         secret_key=os.getenv("DEBRID_HUB_SECRET_KEY", "").strip(),
         watch_dir=os.getenv("DEBRID_HUB_WATCH_DIR", "").strip(),
-        watch_cleanup_minutes=int(os.getenv("DEBRID_HUB_WATCH_CLEANUP_MINUTES", "0")),
+        watch_cleanup_minutes=int(os.getenv("DEBRID_HUB_WATCH_CLEANUP_MINUTES", "0") or 0),
+        download_dir=os.getenv("DEBRID_HUB_DOWNLOAD_DIR", "").strip(),
+        download_concurrency=int(os.getenv("DEBRID_HUB_DOWNLOAD_CONCURRENCY", "2") or 2),
     )

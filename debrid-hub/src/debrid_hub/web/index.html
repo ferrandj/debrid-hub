@@ -241,11 +241,56 @@
   .primary:disabled{opacity:.5;cursor:default}
   .primary:focus-visible{outline:2px solid #fff;outline-offset:2px}
 
+  /* Direct download: tray buttons, folder picker, downloads panel */
+  .ghost.accent{color:var(--accent);border-color:var(--accent-dim);font-weight:650;
+    display:inline-flex;align-items:center;gap:7px}
+  .ghost.accent:hover{background:rgba(47,184,255,.08)}
+  .ghost:disabled{opacity:.5;cursor:default}
+  .dl-folder{display:inline-flex;align-items:center;gap:6px;max-width:220px;font-family:var(--mono);font-size:12px}
+  .dl-folder span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .iconbtn .count{background:var(--accent);color:#08110f;border-radius:9px;font-size:10px;font-weight:700;
+    min-width:17px;height:17px;padding:0 5px;display:inline-grid;place-items:center;font-family:var(--mono)}
+  .iconbtn .count[hidden]{display:none}
+  .fp-crumbs{display:flex;flex-wrap:wrap;align-items:center;gap:2px;font-family:var(--mono);font-size:12px;
+    background:var(--ink);border:1px solid var(--line);border-radius:8px;padding:6px 8px;margin-bottom:10px}
+  .fp-crumbs button{background:none;border:none;color:var(--accent);cursor:pointer;font-family:inherit;
+    font-size:inherit;padding:2px 4px;border-radius:4px}
+  .fp-crumbs button:hover{background:var(--panel2)}
+  .fp-crumbs i{color:var(--muted);font-style:normal}
+  .fp-list{max-height:300px;overflow-y:auto;border:1px solid var(--line);border-radius:8px}
+  .fp-item{display:flex;align-items:center;gap:9px;width:100%;text-align:left;background:none;border:none;
+    border-bottom:1px solid var(--line);color:var(--text);padding:9px 12px;cursor:pointer;font-size:13px;font-family:var(--ui)}
+  .fp-item:last-child{border-bottom:none}
+  .fp-item:hover{background:var(--panel2)}
+  .fp-item .nm{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .fp-item .go{color:var(--muted)}
+  .fp-empty{padding:16px;text-align:center;color:var(--muted);font-size:12px}
+  .dl-card{max-width:640px;max-height:82vh;display:flex;flex-direction:column}
+  .dl-card .modal-head,.dl-card .modal-note,.dl-card .modal-actions{flex:none}
+  #dlList{flex:1;min-height:0;overflow-y:auto}
+  .dl-job{border:1px solid var(--line);border-radius:9px;padding:10px 12px;margin-bottom:8px;background:var(--ink)}
+  .dl-job .top{display:flex;align-items:center;gap:10px;height:auto}
+  .dl-job .nm{flex:1;min-width:0;font-size:12.5px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .dl-job .meta{font-family:var(--mono);font-size:11px;color:var(--muted);margin-top:4px;display:flex;gap:10px;flex-wrap:wrap}
+  .dl-job .meta .err{color:var(--danger)}
+  .dl-job .st{font-family:var(--mono);font-size:10px;font-weight:700;text-transform:uppercase;padding:2px 7px;
+    border-radius:5px;background:var(--panel2);color:var(--muted);flex:none}
+  .dl-job .st.downloading{background:var(--accent-dim);color:#d9fff8}
+  .dl-job .st.done{background:#1d3a2a;color:#7ee2a8}
+  .dl-job .st.error{background:var(--danger-dim);color:#f2b8b8}
+  .dl-job .x{background:none;border:1px solid var(--line);color:var(--muted);border-radius:6px;cursor:pointer;
+    height:26px;padding:0 9px;font-size:11px;flex:none}
+  .dl-job .x:hover{color:var(--danger);border-color:var(--danger-dim)}
+  .bar{height:5px;border-radius:3px;background:var(--panel2);overflow:hidden;margin-top:8px}
+  .bar i{display:block;height:100%;background:var(--accent);transition:width .4s ease}
+  .bar.indet i{width:30%!important;animation:dhbar 1.2s ease-in-out infinite}
+  @keyframes dhbar{0%{transform:translateX(-100%)}100%{transform:translateX(340%)}}
+
   /* Toast */
   .toast{position:fixed;bottom:96px;left:50%;transform:translateX(-50%) translateY(20px);
     background:var(--panel2);border:1px solid var(--line);color:var(--text);
     padding:10px 16px;border-radius:10px;font-size:13px;opacity:0;pointer-events:none;
-    transition:.2s;z-index:40;box-shadow:0 8px 30px rgba(0,0,0,.4)}
+    transition:.2s;z-index:55;box-shadow:0 8px 30px rgba(0,0,0,.4)}
   .toast.show{opacity:1;transform:translateX(-50%)}
   .toast.err{border-color:#5a2b2b;color:#f2b8b8}
   .busy{position:fixed;inset:0;z-index:60;background:rgba(6,9,12,.55);display:flex;
@@ -376,6 +421,7 @@
       <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
         <path d="M21 12a9 9 0 1 1-2.64-6.36M21 3v6h-6"/></svg><span data-i18n="btn_refresh">Refresh</span></button>
     <button class="iconbtn" id="addonsBtn" data-i18n-title="title_extensions" title="Content-discovery extensions">🧩 <span data-i18n="btn_extensions">Extensions</span></button>
+    <button class="iconbtn" id="downloadsBtn" hidden data-i18n-title="title_downloads" title="Direct downloads to the server folder">⬇ <span data-i18n="btn_downloads">Downloads</span><b class="count" id="dlCount" hidden>0</b></button>
     <button class="iconbtn" id="settings" data-i18n-title="title_keys" title="Provider API keys">⚙ <span data-i18n="btn_keys">Keys</span></button>
     <button class="iconbtn" id="debugBtn" data-i18n-title="title_debug" title="Show raw provider requests/responses (forces a refresh)">🐛 <span data-i18n="btn_debug">Debug</span></button>
     <button class="iconbtn" id="keybtn" data-i18n-title="title_access_key" title="Set access key" style="display:none">🔒</button>
@@ -436,6 +482,12 @@
     <div class="spacer"></div>
     <button class="ghost" id="clearSel" data-i18n="btn_clear">Clear</button>
     <button class="ghost danger" id="delSel" data-i18n="btn_delete">Delete</button>
+    <button class="ghost dl-folder" id="dlFolderBtn" hidden data-i18n-title="title_pick_folder" title="Choose the download folder">
+      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>
+      <span id="dlFolderLabel">/</span></button>
+    <button class="ghost accent" id="dlStart" hidden>
+      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 21h14"/></svg>
+      <span data-i18n="btn_download_here">Download here</span></button>
     <button class="ghost" id="copyJdClipboard" hidden>
       <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
         <rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg>
@@ -523,6 +575,41 @@
   </div>
 </div>
 
+<div class="modal" id="folderModal" hidden>
+  <div class="modal-card">
+    <div class="modal-head"><b data-i18n="folder_title">Download folder</b>
+      <button class="iconbtn" id="folderClose" data-i18n-title="title_close" title="Close">✕</button></div>
+    <p class="modal-note" data-i18n="folder_note">Files are downloaded <b>by the server</b> into this folder (inside <code>DEBRID_HUB_DOWNLOAD_DIR</code>). Click a folder to open it, then <b>Use this folder</b>.</p>
+    <div class="fp-crumbs" id="fpCrumbs"></div>
+    <div class="fp-list" id="fpList"></div>
+    <div class="cfg-row" style="margin-top:12px;margin-bottom:0">
+      <div class="cfg-input">
+        <input type="text" id="fpNewName" autocomplete="off" spellcheck="false"
+          data-i18n-placeholder="folder_new_placeholder" placeholder="new folder name…"/>
+        <button class="ghost" id="fpCreate" style="height:36px" data-i18n="btn_create_folder">+ Create</button>
+      </div>
+    </div>
+    <div class="modal-actions">
+      <button class="ghost" id="folderCancel" data-i18n="btn_cancel">Cancel</button>
+      <button class="primary" id="folderUse" data-i18n="btn_use_folder">Use this folder</button>
+    </div>
+  </div>
+</div>
+
+<div class="modal" id="downloadsModal" hidden>
+  <div class="modal-card dl-card">
+    <div class="modal-head"><b data-i18n="downloads_title">Downloads</b>
+      <button class="iconbtn" id="downloadsClose" data-i18n-title="title_close" title="Close">✕</button></div>
+    <p class="modal-note" data-i18n="downloads_note">Downloads run on the server and keep going if you close this page. Removing an entry from the list keeps the file.</p>
+    <div id="dlList"></div>
+    <div class="modal-actions">
+      <button class="ghost" id="dlClear" data-i18n="btn_clear_finished">Clear finished</button>
+      <div class="spacer"></div>
+      <button class="ghost" id="downloadsDone" data-i18n="btn_close">Close</button>
+    </div>
+  </div>
+</div>
+
 <div class="toast" id="toast"></div>
 <div class="busy" id="busy" hidden><div class="spinner"></div><div id="busyMsg"></div></div>
 
@@ -531,6 +618,7 @@ const $ = s => document.querySelector(s);
 let ALL = [], SELECTED = new Set(), AUTH = false;
 let CAPS = {};                 // provider -> [capabilities]
 let WATCH = {enabled:false, cleanup_minutes:0};   // JD2 watch-folder drop, in place of clipboard
+let DL = {enabled:false, folder: localStorage.getItem('debridhub_dl_folder') || '', jobs:[], timer:null};
 let EXPANDED = new Set();      // open group keys
 let KEYIDS = {};               // group key -> [link ids] (rebuilt each render)
 const SEP = '§';
@@ -557,6 +645,20 @@ const I18N = {
     title_content_type: 'Content type', type_movies: 'movies', type_series: 'series',
     selected: 'selected', btn_clear: 'Clear', btn_delete: 'Delete', btn_copy_jd2: 'Copy for JD2', copy_jd2_resolving: 'Resolving…',
     btn_start_download: 'Start Download', start_download_sending: 'Sending…',
+    btn_download_here: 'Download here', title_pick_folder: 'Choose the download folder',
+    btn_downloads: 'Downloads', title_downloads: 'Direct downloads to the server folder',
+    folder_title: 'Download folder', folder_root: 'Downloads',
+    folder_note: 'Files are downloaded <b>by the server</b> into this folder (inside <code>DEBRID_HUB_DOWNLOAD_DIR</code>). Click a folder to open it, then <b>Use this folder</b>.',
+    folder_new_placeholder: 'new folder name…', btn_create_folder: '+ Create', btn_use_folder: 'Use this folder',
+    folder_empty: 'No subfolders here.', folder_up: 'Parent folder',
+    toast_folder_failed: 'Folder error: {msg}', toast_folder_set: 'Download folder: {folder}',
+    toast_download_queued: '{n} {file} queued → {folder}{fails}', toast_download_failed: 'Download failed: {msg}',
+    toast_download_done: 'Downloaded: {name}', toast_download_error: 'Download failed: {name}',
+    unit_file: 'file', unit_files: 'files',
+    downloads_title: 'Downloads', downloads_note: 'Downloads run on the server and keep going if you close this page. Removing an entry from the list keeps the file.',
+    downloads_empty: 'No downloads yet. Select files, choose a folder, then hit <b>Download here</b>.',
+    btn_clear_finished: 'Clear finished', btn_cancel_dl: 'Cancel', btn_remove_dl: 'Remove',
+    dl_queued: 'queued', dl_downloading: 'downloading', dl_done: 'done', dl_error: 'error', dl_cancelled: 'cancelled',
     toast_sent_to_folder: 'Sent {n} {link} to watch folder ({file}){fails}',
     toast_send_failed: 'Send failed: {msg}',
     keys_title: 'Provider API keys', title_close: 'Close',
@@ -633,6 +735,20 @@ const I18N = {
     title_content_type: 'Type de contenu', type_movies: 'films', type_series: 'séries',
     selected: 'sélectionné(s)', btn_clear: 'Effacer', btn_delete: 'Supprimer', btn_copy_jd2: 'Copier pour JD2', copy_jd2_resolving: 'Résolution…',
     btn_start_download: 'Démarrer le téléchargement', start_download_sending: 'Envoi…',
+    btn_download_here: 'Télécharger ici', title_pick_folder: 'Choisir le dossier de téléchargement',
+    btn_downloads: 'Téléchargements', title_downloads: 'Téléchargements directs vers le dossier du serveur',
+    folder_title: 'Dossier de téléchargement', folder_root: 'Téléchargements',
+    folder_note: 'Les fichiers sont téléchargés <b>par le serveur</b> dans ce dossier (dans <code>DEBRID_HUB_DOWNLOAD_DIR</code>). Cliquez sur un dossier pour l\'ouvrir, puis sur <b>Utiliser ce dossier</b>.',
+    folder_new_placeholder: 'nom du nouveau dossier…', btn_create_folder: '+ Créer', btn_use_folder: 'Utiliser ce dossier',
+    folder_empty: 'Aucun sous-dossier ici.', folder_up: 'Dossier parent',
+    toast_folder_failed: 'Erreur de dossier : {msg}', toast_folder_set: 'Dossier de téléchargement : {folder}',
+    toast_download_queued: '{n} {file} en file → {folder}{fails}', toast_download_failed: 'Échec du téléchargement : {msg}',
+    toast_download_done: 'Téléchargé : {name}', toast_download_error: 'Échec du téléchargement : {name}',
+    unit_file: 'fichier', unit_files: 'fichiers',
+    downloads_title: 'Téléchargements', downloads_note: 'Les téléchargements tournent sur le serveur et continuent si vous fermez cette page. Retirer une entrée de la liste conserve le fichier.',
+    downloads_empty: 'Aucun téléchargement. Sélectionnez des fichiers, choisissez un dossier, puis cliquez sur <b>Télécharger ici</b>.',
+    btn_clear_finished: 'Vider les terminés', btn_cancel_dl: 'Annuler', btn_remove_dl: 'Retirer',
+    dl_queued: 'en attente', dl_downloading: 'en cours', dl_done: 'terminé', dl_error: 'erreur', dl_cancelled: 'annulé',
     toast_sent_to_folder: '{n} {link} envoyé(s) vers le dossier surveillé ({file}){fails}',
     toast_send_failed: 'Échec de l\'envoi : {msg}',
     keys_title: 'Clés API des fournisseurs', title_close: 'Fermer',
@@ -715,6 +831,8 @@ function setLang(lang){
   applyI18n();
   document.querySelectorAll('.lang-btn').forEach(b=>b.classList.toggle('on', b.dataset.lang===lang));
   if(typeof syncTrayButton==='function') syncTrayButton();
+  if(typeof syncDownloadUi==='function') syncDownloadUi();
+  if(typeof renderDownloads==='function' && !$('#downloadsModal').hidden) renderDownloads();
   if(typeof render==='function') render();
   if(typeof VIEW!=='undefined' && VIEW==='discover' && typeof DISCOVER_LOADED!=='undefined' && DISCOVER_LOADED){
     const q=$('#discoverQ') && $('#discoverQ').value.trim();
@@ -1193,6 +1311,158 @@ $('#copyJdClipboard').onclick=async()=>{
   catch(e){ toast(t('toast_failed',{msg:e.message}),true); }
   finally{ btn.disabled=false; btn.innerHTML=orig; }
 };
+
+/* ---- Direct download into a server folder (DEBRID_HUB_DOWNLOAD_DIR) ---- */
+const ACTIVE_DL = new Set(['queued','downloading']);
+function folderLabel(path){ return '/'+(path||''); }
+function syncDownloadUi(){
+  $('#downloadsBtn').hidden = !DL.enabled;
+  $('#dlFolderBtn').hidden = !DL.enabled;
+  $('#dlStart').hidden = !DL.enabled;
+  $('#dlFolderLabel').textContent = folderLabel(DL.folder);
+  $('#dlFolderBtn').title = t('title_pick_folder')+' — '+folderLabel(DL.folder);
+  const active = DL.jobs.filter(j=>ACTIVE_DL.has(j.status)).length;
+  $('#dlCount').hidden = !active; $('#dlCount').textContent = active;
+}
+async function loadDownloads(){
+  try{
+    const d = await api('/api/download-folders?path='+encodeURIComponent(DL.folder));
+    DL.enabled = !!d.enabled;
+    if(DL.enabled && d.path!==DL.folder) setDlFolder(d.path, true);
+  }catch(e){
+    // Remembered folder no longer exists -> fall back to the root.
+    if(e.message==='unauthorized') return;
+    try{ const d=await api('/api/download-folders'); DL.enabled=!!d.enabled; setDlFolder('', true); }
+    catch(e2){ DL.enabled=false; }
+  }
+  syncDownloadUi();
+  if(DL.enabled) await pollDownloads();
+}
+function setDlFolder(path, quiet){
+  DL.folder = path||'';
+  localStorage.setItem('debridhub_dl_folder', DL.folder);
+  syncDownloadUi();
+  if(!quiet) toast(t('toast_folder_set',{folder:folderLabel(DL.folder)}));
+}
+
+/* Folder picker */
+let FP = {path:''};
+async function fpNavigate(path){
+  let d;
+  try{ d = await api('/api/download-folders?path='+encodeURIComponent(path||'')); }
+  catch(e){ if(e.message!=='unauthorized') toast(t('toast_folder_failed',{msg:e.message}),true); return false; }
+  FP.path = d.path;
+  const parts = d.path ? d.path.split('/') : [];
+  let acc = '';
+  $('#fpCrumbs').innerHTML = `<button data-path="">📁 ${esc(t('folder_root'))}</button>` +
+    parts.map(p=>{ acc = acc ? acc+'/'+p : p; return `<i>/</i><button data-path="${esc(acc)}">${esc(p)}</button>`; }).join('');
+  const up = d.parent!==null && d.parent!==undefined
+    ? `<button class="fp-item" data-path="${esc(d.parent)}"><span>⬆</span><span class="nm">${esc(t('folder_up'))}</span></button>` : '';
+  const items = (d.folders||[]).map(f=>{
+    const full = d.path ? d.path+'/'+f : f;
+    return `<button class="fp-item" data-path="${esc(full)}"><span>📁</span><span class="nm">${esc(f)}</span><span class="go">›</span></button>`;
+  }).join('');
+  $('#fpList').innerHTML = up + (items || `<div class="fp-empty">${esc(t('folder_empty'))}</div>`);
+  return true;
+}
+async function openFolderPicker(){
+  $('#fpNewName').value='';
+  if(!(await fpNavigate(DL.folder)) && !(await fpNavigate(''))) return;
+  $('#folderModal').hidden=false;
+}
+function closeFolderPicker(){ $('#folderModal').hidden=true; }
+$('#fpCrumbs').onclick=e=>{ const b=e.target.closest('button[data-path]'); if(b) fpNavigate(b.dataset.path); };
+$('#fpList').onclick=e=>{ const b=e.target.closest('.fp-item'); if(b) fpNavigate(b.dataset.path); };
+async function fpCreate(){
+  const name=$('#fpNewName').value.trim(); if(!name) return;
+  try{
+    const d=await api('/api/download-folders',{method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({path:FP.path, name})});
+    $('#fpNewName').value='';
+    await fpNavigate(d.path);
+  }catch(e){ if(e.message!=='unauthorized') toast(t('toast_folder_failed',{msg:e.message}),true); }
+}
+$('#fpCreate').onclick=fpCreate;
+$('#fpNewName').onkeydown=e=>{ if(e.key==='Enter') fpCreate(); };
+$('#folderUse').onclick=()=>{ setDlFolder(FP.path); closeFolderPicker(); };
+$('#folderClose').onclick=closeFolderPicker; $('#folderCancel').onclick=closeFolderPicker;
+$('#folderModal').onclick=e=>{ if(e.target===$('#folderModal')) closeFolderPicker(); };
+$('#dlFolderBtn').onclick=openFolderPicker;
+
+/* Start downloads */
+$('#dlStart').onclick=async()=>{
+  const ids=[...SELECTED]; if(!ids.length) return;
+  const btn=$('#dlStart'); const orig=btn.innerHTML;
+  btn.disabled=true; btn.textContent=t('copy_jd2_resolving');
+  try{
+    const d=await api('/api/downloads',{method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({ids, folder:DL.folder})});
+    const fails=Object.keys(d.errors||{}).length;
+    if(!d.queued){ toast(t('toast_download_failed',{msg:Object.values(d.errors||{})[0]||'?'}),true,4500); return; }
+    toast(t('toast_download_queued',{n:d.queued, file:d.queued!==1?t('unit_files'):t('unit_file'),
+      folder:folderLabel(DL.folder), fails:fails?t('toast_copy_failed_suffix',{n:fails}):''}), fails>0, 3500);
+    await pollDownloads();
+  }catch(e){ if(e.message!=='unauthorized') toast(t('toast_download_failed',{msg:e.message}),true); }
+  finally{ btn.disabled=false; btn.innerHTML=orig; }
+};
+
+/* Downloads panel + polling (only while something is running or the panel is open) */
+async function pollDownloads(){
+  clearTimeout(DL.timer); DL.timer=null;
+  let d;
+  try{ d=await api('/api/downloads'); }catch(e){ return; }
+  const before=new Map(DL.jobs.map(j=>[j.id,j.status]));
+  DL.jobs=d.jobs||[];
+  for(const j of DL.jobs){
+    const was=before.get(j.id);
+    if(was && ACTIVE_DL.has(was) && !ACTIVE_DL.has(j.status)){
+      if(j.status==='done') toast(t('toast_download_done',{name:j.name}));
+      else if(j.status==='error') toast(t('toast_download_error',{name:j.name}),true,4000);
+    }
+  }
+  syncDownloadUi();
+  if(!$('#downloadsModal').hidden) renderDownloads();
+  const active=DL.jobs.some(j=>ACTIVE_DL.has(j.status));
+  if(active || !$('#downloadsModal').hidden) DL.timer=setTimeout(pollDownloads, active?1500:5000);
+}
+function renderDownloads(){
+  if(!DL.jobs.length){ $('#dlList').innerHTML=`<div class="fp-empty">${t('downloads_empty')}</div>`; return; }
+  $('#dlList').innerHTML=DL.jobs.map(j=>{
+    const pct = j.size ? Math.min(100, j.downloaded/j.size*100) : (j.status==='done'?100:0);
+    const indet = j.status==='downloading' && !j.size;
+    const prog = j.size ? `${human(j.downloaded)} / ${human(j.size)} · ${pct.toFixed(0)}%` : (j.downloaded?human(j.downloaded):'');
+    const act = ACTIVE_DL.has(j.status)
+      ? `<button class="x" data-cancel="${esc(j.id)}">${esc(t('btn_cancel_dl'))}</button>`
+      : `<button class="x" data-remove="${esc(j.id)}">${esc(t('btn_remove_dl'))}</button>`;
+    return `<div class="dl-job">
+      <div class="top"><span class="st ${esc(j.status)}">${esc(t('dl_'+j.status))}</span>
+        <span class="nm" title="${esc(j.name)}">${esc(j.name||'…')}</span>${act}</div>
+      <div class="meta"><span>📁 ${esc(folderLabel(j.folder))}</span>${prog?`<span>${esc(prog)}</span>`:''}
+        ${j.status==='downloading'&&j.speed?`<span>${esc(human(j.speed))}/s</span>`:''}
+        ${j.error?`<span class="err">${esc(j.error)}</span>`:''}</div>
+      ${ACTIVE_DL.has(j.status)||j.status==='done'?`<div class="bar${indet?' indet':''}"><i style="width:${pct}%"></i></div>`:''}
+    </div>`;
+  }).join('');
+}
+$('#dlList').onclick=async e=>{
+  const c=e.target.closest('[data-cancel]'), r=e.target.closest('[data-remove]');
+  try{
+    if(c) await api('/api/downloads/'+encodeURIComponent(c.dataset.cancel)+'/cancel',{method:'POST'});
+    else if(r) await api('/api/downloads/'+encodeURIComponent(r.dataset.remove),{method:'DELETE'});
+    else return;
+  }catch(err){ if(err.message!=='unauthorized') toast(t('toast_failed',{msg:err.message}),true); }
+  await pollDownloads();
+};
+$('#dlClear').onclick=async()=>{
+  try{ await api('/api/downloads/clear',{method:'POST'}); }catch(e){}
+  await pollDownloads();
+};
+function openDownloads(){ $('#downloadsModal').hidden=false; renderDownloads(); pollDownloads(); }
+function closeDownloads(){ $('#downloadsModal').hidden=true; }
+$('#downloadsBtn').onclick=openDownloads;
+$('#downloadsClose').onclick=closeDownloads; $('#downloadsDone').onclick=closeDownloads;
+$('#downloadsModal').onclick=e=>{ if(e.target===$('#downloadsModal')) closeDownloads(); };
+document.addEventListener('keydown',e=>{ if(e.key==='Escape'){ closeFolderPicker(); closeDownloads(); } });
 
 /* Expand / collapse every group */
 $('#expandAll').onclick=()=>{
@@ -1729,7 +1999,7 @@ document.addEventListener('keydown', e=>{
     b.classList.toggle('on', b.dataset.lang===LANG);
     b.onclick=()=>setLang(b.dataset.lang);
   });
-  try{ await loadProviders(); await loadWatchFolder(); await loadLinks(false); }
+  try{ await loadProviders(); await loadWatchFolder(); await loadDownloads(); await loadLinks(false); }
   catch(e){ if(e.message!=='unauthorized')
     $('#rows').innerHTML=`<div class="state">${t('couldnt_load',{msg:esc(e.message)})}</div>`; }
 })();
