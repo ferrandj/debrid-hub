@@ -102,25 +102,150 @@ def make_folder(root: str, rel: str | None, name: str) -> str:
     return rel_of(root, target)
 
 
-# -- Saved destination folder (chosen in the UI, persisted in the data dir) -
+# -- Download settings (chosen in the UI, persisted in the data dir) ------
 
 _PREFS_FILE = "download.json"
+DEFAULT_PREFS = {"folder": None, "organize": True, "movies_dir": "Films", "series_dir": "Series"}
+
+
+def load_prefs(data_dir: str) -> dict:
+    """Saved download settings, with defaults for anything unset/invalid."""
+    prefs = dict(DEFAULT_PREFS)
+    try:
+        data = json.loads((Path(data_dir) / _PREFS_FILE).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return prefs
+    if not isinstance(data, dict):
+        return prefs
+    if isinstance(data.get("folder"), str):
+        prefs["folder"] = data["folder"]
+    if isinstance(data.get("organize"), bool):
+        prefs["organize"] = data["organize"]
+    for key in ("movies_dir", "series_dir"):
+        if isinstance(data.get(key), str) and safe_filename(data[key]):
+            prefs[key] = safe_filename(data[key])
+    return prefs
+
+
+def save_prefs(data_dir: str, **updates) -> dict:
+    prefs = load_prefs(data_dir)
+    prefs.update(updates)
+    path = Path(data_dir) / _PREFS_FILE
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(prefs), encoding="utf-8")
+    return prefs
 
 
 def load_saved_folder(data_dir: str) -> str | None:
     """The destination folder last chosen in the UI, or None if never set."""
-    try:
-        data = json.loads((Path(data_dir) / _PREFS_FILE).read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return None
-    folder = data.get("folder") if isinstance(data, dict) else None
-    return folder if isinstance(folder, str) else None
+    return load_prefs(data_dir)["folder"]
 
 
 def save_folder(data_dir: str, folder: str) -> None:
-    path = Path(data_dir) / _PREFS_FILE
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps({"folder": folder}), encoding="utf-8")
+    save_prefs(data_dir, folder=folder)
+
+
+# -- Auto-sorting: <folder>/<Films|Series>/<title>/<file> -----------------
+# Same episode patterns as the web UI's series grouping (parseEp in
+# index.html), so what's grouped as a series there lands in Series/ here.
+
+_EP_RX = [
+    re.compile(r"^(?P<s>.*?)[ ._-]+s(?P<se>\d{1,2})[ ._-]*e(?P<ep>\d{1,3})(?:[ ._-]*e\d{1,3})?\b", re.I),
+    re.compile(r"^(?P<s>.*?)[ ._-]+(?P<se>\d{1,2})x(?P<ep>\d{1,3})\b", re.I),
+    re.compile(r"^(?P<s>.*?)[ ._-]+season[ ._-]*(?P<se>\d{1,2})[ ._-]*episode[ ._-]*(?P<ep>\d{1,3})\b", re.I),
+]
+_SEASON_PACK_RX = [
+    re.compile(r"^(?P<s>.*?)[ ._-]+s(?P<se>\d{1,2})\b", re.I),
+    re.compile(r"^(?P<s>.*?)[ ._-]+season[ ._-]*(?P<se>\d{1,2})\b", re.I),
+]
+_EXT_RX = re.compile(r"\.([a-z0-9]{2,4})$", re.I)
+_MEDIA_EXT = {
+    "mkv", "mp4", "m4v", "avi", "mov", "wmv", "mpg", "mpeg", "ts", "m2ts", "webm", "flv", "vob", "ogm",
+    "srt", "ass", "ssa", "sub", "idx", "vtt",
+}
+_YEAR_RX = re.compile(r"(?<!\d)[(\[]?((?:19|20)\d{2})[)\]]?(?!\d)")
+_RELEASE_RX = re.compile(
+    r"\b(2160p|1440p|1080p|1080i|720p|576p|480p|4k|uhd|hdr|hdr10|dv|dovi|bluray|blu-ray|bdrip|brrip|"
+    r"web-?dl|webrip|web|hdtv|dvdrip|remux|x264|x265|h264|h265|hevc|avc|multi|truefrench|french|vff|vfq|"
+    r"vfi|vostfr|subfrench|proper|repack|extended|unrated|imax|10bit|ac3|dts|aac|atmos)\b",
+    re.I,
+)
+
+
+def _clean_title(s: str, strip_year: bool = True) -> str:
+    s = re.sub(r"[._]+", " ", s or "")
+    s = re.sub(r"\s+", " ", s).strip()
+    if strip_year:
+        s = re.sub(r"[\s-]*\((19|20)\d{2}\)$", "", s)
+        s = re.sub(r"\s+(19|20)\d{2}$", "", s)
+    s = re.sub(r"[\s._\-(\[]+$", "", s).strip()
+    if s and s == s.lower() and any(c.isalpha() for c in s):
+        s = " ".join(w[:1].upper() + w[1:] for w in s.split(" "))   # "from" -> "From"
+    return s
+
+
+def _split_ext(name: str) -> tuple[str, str]:
+    m = _EXT_RX.search(name or "")
+    return ((name[: m.start()], m.group(1).lower()) if m else (name or "", ""))
+
+
+def series_title(name: str) -> str | None:
+    """The show's title if `name` looks like an episode or a season pack."""
+    base, _ = _split_ext(name)
+    for rx in _EP_RX + _SEASON_PACK_RX:
+        m = rx.match(base)
+        if m:
+            title = _clean_title(m.group("s"))
+            if title:
+                return title
+    return None
+
+
+def movie_title(name: str) -> str | None:
+    """'Title (Year)' (or just 'Title') for a video file that isn't an episode."""
+    base, ext = _split_ext(name)
+    if ext not in _MEDIA_EXT:
+        return None
+    text = re.sub(r"[._]+", " ", base)
+    rel = _RELEASE_RX.search(text)
+    head = text[: rel.start()] if rel else text
+    # The last year before any release tag ("Blade Runner 2049 2017 1080p"
+    # -> 2017), never one at the very start ("2001 A Space Odyssey 1968").
+    years = [m for m in _YEAR_RX.finditer(head) if m.start() > 0]
+    if years:
+        y = years[-1]
+        title, year = _clean_title(head[: y.start()], strip_year=False), y.group(1)
+        return f"{title} ({year})" if title else None
+    title = _clean_title(head)
+    return title or None
+
+
+def classify(name: str, movies_dir: str = "Films", series_dir: str = "Series") -> list[str]:
+    """Subfolders (relative to the destination) a file should go in: e.g.
+    ['Series', 'Pioneer One'] or ['Films', 'Big Buck Bunny (2008)']. Anything
+    that isn't a video/subtitle file stays at the top: []."""
+    show = series_title(name)
+    if show and _split_ext(name)[1] in _MEDIA_EXT:
+        parts = [series_dir, show]
+    else:
+        movie = movie_title(name)
+        if not movie:
+            return []
+        parts = [movies_dir, movie]
+    return [p for p in (safe_filename(x) for x in parts) if p]
+
+
+def resolve_child(parent: Path, name: str) -> Path:
+    """`parent/name`, reusing an existing folder whose name only differs by
+    case (so 'FROM' and 'From' end up in the same series folder)."""
+    exact = parent / name
+    if exact.is_dir() or not parent.is_dir():
+        return exact
+    low = name.casefold()
+    for entry in parent.iterdir():
+        if entry.is_dir() and entry.name.casefold() == low:
+            return entry
+    return exact
 
 
 # -- "Will this survive a container recreate?" -----------------------------
@@ -241,8 +366,15 @@ class DownloadManager:
     def get(self, job_id: str) -> Job | None:
         return self._jobs.get(job_id)
 
-    def enqueue(self, url: str, folder: str | None, name: str | None) -> Job:
+    def enqueue(self, url: str, folder: str | None, name: str | None, organize: dict | None = None) -> Job:
+        """Queue a download into `folder`. With `organize`
+        ({"movies_dir", "series_dir"}), it goes into a per-title subfolder
+        (see `classify`) based on `name`."""
         dest = safe_subpath(self.root, folder)
+        if organize and name:
+            for part in classify(name, organize.get("movies_dir", "Films"), organize.get("series_dir", "Series")):
+                dest = resolve_child(dest, part)
+            dest = safe_subpath(self.root, rel_of(self.root, dest))
         dest.mkdir(parents=True, exist_ok=True)
         job = Job(
             id=f"dl{next(self._ids)}",

@@ -268,6 +268,22 @@
   .fp-warn{margin:0 0 10px;padding:8px 11px;border:1px solid #5a4a20;background:#231f12;border-radius:8px;
     color:#f5d58a;font-size:12px;line-height:1.45}
   .fp-warn[hidden]{display:none}
+  .settings-card{max-width:540px;max-height:90vh;overflow-y:auto}
+  .set-sec{border-top:1px solid var(--line);padding-top:14px;margin-top:12px}
+  .set-sec[hidden]{display:none}
+  .set-sec h4{margin:0 0 10px;font-size:12px;text-transform:uppercase;letter-spacing:.6px;color:var(--muted)}
+  .settings-card .dl-folder{width:100%;max-width:none;justify-content:flex-start}
+  .settings-card .dl-folder span{flex:1;text-align:left}
+  .dl-folder .chg{font-family:var(--ui);font-weight:600;color:var(--accent);font-size:12px}
+  #dlFolderWarn{margin:8px 0 0}
+  .set-check{display:flex;align-items:center;gap:8px;font-size:13px;margin:4px 0 12px;cursor:pointer}
+  .set-check input{width:15px;height:15px}
+  .set-pair{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+  .set-pair .cfg-row{margin-bottom:8px}
+  .set-pair input{min-width:0}
+  .set-preview{font-family:var(--mono);font-size:11px;color:var(--muted);background:var(--ink);
+    border:1px solid var(--line);border-radius:8px;padding:8px 10px;line-height:1.7;white-space:pre;overflow-x:auto}
+  #dlOrganizeOpts[hidden]{display:none}
   .dl-folder.warn{color:#f5d58a;border-color:#5a4a20}
   .dl-card{max-width:640px;max-height:82vh;display:flex;flex-direction:column}
   .dl-card .modal-head,.dl-card .modal-note,.dl-card .modal-actions{flex:none}
@@ -427,7 +443,7 @@
         <path d="M21 12a9 9 0 1 1-2.64-6.36M21 3v6h-6"/></svg><span data-i18n="btn_refresh">Refresh</span></button>
     <button class="iconbtn" id="addonsBtn" data-i18n-title="title_extensions" title="Content-discovery extensions">🧩 <span data-i18n="btn_extensions">Extensions</span></button>
     <button class="iconbtn" id="downloadsBtn" hidden data-i18n-title="title_downloads" title="Direct downloads to the server folder">⬇ <span data-i18n="btn_downloads">Downloads</span><b class="count" id="dlCount" hidden>0</b></button>
-    <button class="iconbtn" id="settings" data-i18n-title="title_keys" title="Provider API keys">⚙ <span data-i18n="btn_keys">Keys</span></button>
+    <button class="iconbtn" id="settings" data-i18n-title="title_settings" title="Settings: download folder, provider API keys">⚙ <span data-i18n="btn_settings">Settings</span></button>
     <button class="iconbtn" id="debugBtn" data-i18n-title="title_debug" title="Show raw provider requests/responses (forces a refresh)">🐛 <span data-i18n="btn_debug">Debug</span></button>
     <button class="iconbtn" id="keybtn" data-i18n-title="title_access_key" title="Set access key" style="display:none">🔒</button>
   </div>
@@ -487,12 +503,9 @@
     <div class="spacer"></div>
     <button class="ghost" id="clearSel" data-i18n="btn_clear">Clear</button>
     <button class="ghost danger" id="delSel" data-i18n="btn_delete">Delete</button>
-    <button class="ghost dl-folder" id="dlFolderBtn" hidden data-i18n-title="title_pick_folder" title="Choose the download folder">
-      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>
-      <span id="dlFolderLabel">/</span></button>
     <button class="ghost accent" id="dlStart" hidden>
       <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 21h14"/></svg>
-      <span data-i18n="btn_download_here">Download here</span></button>
+      <span data-i18n="btn_download_here">Download</span></button>
     <button class="ghost" id="copyJdClipboard" hidden>
       <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
         <rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg>
@@ -505,9 +518,31 @@
 </div>
 
 <div class="modal" id="cfgModal" hidden>
-  <div class="modal-card">
-    <div class="modal-head"><b data-i18n="keys_title">Provider API keys</b>
+  <div class="modal-card settings-card">
+    <div class="modal-head"><b data-i18n="settings_title">Settings</b>
       <button class="iconbtn" id="cfgClose" data-i18n-title="title_close" title="Close">✕</button></div>
+    <section class="set-sec" id="dlSettings" hidden>
+      <h4 data-i18n="set_download_title">Direct download</h4>
+      <div class="cfg-row">
+        <label data-i18n="set_download_folder">Download folder</label>
+        <button class="ghost dl-folder" id="dlFolderBtn" data-i18n-title="title_pick_folder" title="Choose the download folder">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>
+          <span id="dlFolderLabel">/</span><b class="chg" data-i18n="btn_change">Change…</b></button>
+        <div class="fp-warn" id="dlFolderWarn" hidden></div>
+      </div>
+      <label class="set-check"><input type="checkbox" id="dlOrganize"/> <span data-i18n="set_organize">Sort automatically into Movies / Series, one folder per title</span></label>
+      <div id="dlOrganizeOpts">
+        <div class="set-pair">
+          <div class="cfg-row"><label data-i18n="set_movies_dir">Movies folder</label>
+            <div class="cfg-input"><input type="text" id="dlMoviesDir" autocomplete="off" spellcheck="false"/></div></div>
+          <div class="cfg-row"><label data-i18n="set_series_dir">Series folder</label>
+            <div class="cfg-input"><input type="text" id="dlSeriesDir" autocomplete="off" spellcheck="false"/></div></div>
+        </div>
+        <div class="set-preview" id="dlPreview"></div>
+      </div>
+    </section>
+    <section class="set-sec">
+    <h4 data-i18n="keys_title">Provider API keys</h4>
     <p class="modal-note" data-i18n="keys_note">Stored <b>encrypted</b> on the server. Leave a field blank to
       keep the current key; use Remove to clear a stored one. A key set here overrides
       the matching environment variable. If a key was added to the encrypted store another
@@ -515,6 +550,7 @@
       pre-encrypted file placed in the mounted data directory) hit <b>Load</b> to pick it up
       without restarting.</p>
     <div id="cfgFields"></div>
+    </section>
     <div class="modal-actions">
       <button class="ghost" id="cfgReload" data-i18n-title="title_load" title="Re-read the encrypted store from disk" data-i18n="btn_load">⟳ Load</button>
       <div class="spacer"></div>
@@ -624,7 +660,7 @@ const $ = s => document.querySelector(s);
 let ALL = [], SELECTED = new Set(), AUTH = false;
 let CAPS = {};                 // provider -> [capabilities]
 let WATCH = {enabled:false, cleanup_minutes:0};   // JD2 watch-folder drop, in place of clipboard
-let DL = {enabled:false, locked:false, folder:null, persistent:null, jobs:[], timer:null};   // folder: null = not chosen yet
+let DL = {enabled:false, locked:false, folder:null, persistent:null, organize:true, movies_dir:'Films', series_dir:'Series', jobs:[], timer:null};   // folder: null = not chosen yet
 let EXPANDED = new Set();      // open group keys
 let KEYIDS = {};               // group key -> [link ids] (rebuilt each render)
 const SEP = '§';
@@ -651,7 +687,14 @@ const I18N = {
     title_content_type: 'Content type', type_movies: 'movies', type_series: 'series',
     selected: 'selected', btn_clear: 'Clear', btn_delete: 'Delete', btn_copy_jd2: 'Copy for JD2', copy_jd2_resolving: 'Resolving…',
     btn_start_download: 'Start Download', start_download_sending: 'Sending…',
-    btn_download_here: 'Download here', title_pick_folder: 'Choose the download folder',
+    btn_download_here: 'Download', title_pick_folder: 'Choose the download folder',
+    btn_settings: 'Settings', title_settings: 'Settings: download folder, provider API keys', settings_title: 'Settings',
+    set_download_title: 'Direct download', set_download_folder: 'Download folder', btn_change: 'Change…',
+    set_organize: 'Sort automatically into Movies / Series, one folder per title',
+    set_movies_dir: 'Movies folder', set_series_dir: 'Series folder',
+    set_preview_movie: 'Title (Year)', set_preview_series: 'Show name', set_preview_episodes: 'episodes',
+    set_preview_other: 'other files (zip, iso…)', toast_setting_saved: 'Setting saved',
+    title_download_to: 'Download to {folder}', title_download_sorted: 'Download to {folder} (sorted into {movies} / {series})',
     btn_downloads: 'Downloads', title_downloads: 'Direct downloads to the server folder',
     folder_title: 'Download folder', folder_root: 'Downloads', folder_root_fs: 'Server',
     folder_note: 'Files are downloaded <b>by the server</b> (the machine running Debrid Hub) into this folder. Click a folder to open it, then <b>Use this folder</b>.',
@@ -666,7 +709,7 @@ const I18N = {
     toast_download_done: 'Downloaded: {name}', toast_download_error: 'Download failed: {name}',
     unit_file: 'file', unit_files: 'files',
     downloads_title: 'Downloads', downloads_note: 'Downloads run on the server and keep going if you close this page. Removing an entry from the list keeps the file.',
-    downloads_empty: 'No downloads yet. Select files, choose a folder, then hit <b>Download here</b>.',
+    downloads_empty: 'No downloads yet. Select files, then hit <b>Download</b>. The folder is set in <b>Settings</b>.',
     btn_clear_finished: 'Clear finished', btn_cancel_dl: 'Cancel', btn_remove_dl: 'Remove',
     btn_delete_file: 'Delete file', title_delete_file: 'Delete the downloaded file from disk',
     title_cancel_dl: 'Stop the download and delete the partial file', title_remove_dl: 'Remove from the list (keeps the file)',
@@ -749,7 +792,14 @@ const I18N = {
     title_content_type: 'Type de contenu', type_movies: 'films', type_series: 'séries',
     selected: 'sélectionné(s)', btn_clear: 'Effacer', btn_delete: 'Supprimer', btn_copy_jd2: 'Copier pour JD2', copy_jd2_resolving: 'Résolution…',
     btn_start_download: 'Démarrer le téléchargement', start_download_sending: 'Envoi…',
-    btn_download_here: 'Télécharger ici', title_pick_folder: 'Choisir le dossier de téléchargement',
+    btn_download_here: 'Télécharger', title_pick_folder: 'Choisir le dossier de téléchargement',
+    btn_settings: 'Réglages', title_settings: 'Réglages : dossier de téléchargement, clés API', settings_title: 'Réglages',
+    set_download_title: 'Téléchargement direct', set_download_folder: 'Dossier de téléchargement', btn_change: 'Changer…',
+    set_organize: 'Classer automatiquement en Films / Séries, un dossier par titre',
+    set_movies_dir: 'Dossier des films', set_series_dir: 'Dossier des séries',
+    set_preview_movie: 'Titre (Année)', set_preview_series: 'Nom de la série', set_preview_episodes: 'épisodes',
+    set_preview_other: 'autres fichiers (zip, iso…)', toast_setting_saved: 'Réglage enregistré',
+    title_download_to: 'Télécharger dans {folder}', title_download_sorted: 'Télécharger dans {folder} (classé en {movies} / {series})',
     btn_downloads: 'Téléchargements', title_downloads: 'Téléchargements directs vers le dossier du serveur',
     folder_title: 'Dossier de téléchargement', folder_root: 'Téléchargements', folder_root_fs: 'Serveur',
     folder_note: 'Les fichiers sont téléchargés <b>par le serveur</b> (la machine qui fait tourner Debrid Hub) dans ce dossier. Cliquez sur un dossier pour l\'ouvrir, puis sur <b>Utiliser ce dossier</b>.',
@@ -764,7 +814,7 @@ const I18N = {
     toast_download_done: 'Téléchargé : {name}', toast_download_error: 'Échec du téléchargement : {name}',
     unit_file: 'fichier', unit_files: 'fichiers',
     downloads_title: 'Téléchargements', downloads_note: 'Les téléchargements tournent sur le serveur et continuent si vous fermez cette page. Retirer une entrée de la liste conserve le fichier.',
-    downloads_empty: 'Aucun téléchargement. Sélectionnez des fichiers, choisissez un dossier, puis cliquez sur <b>Télécharger ici</b>.',
+    downloads_empty: 'Aucun téléchargement. Sélectionnez des fichiers, puis cliquez sur <b>Télécharger</b>. Le dossier se règle dans <b>Réglages</b>.',
     btn_clear_finished: 'Vider les terminés', btn_cancel_dl: 'Annuler', btn_remove_dl: 'Retirer',
     btn_delete_file: 'Supprimer le fichier', title_delete_file: 'Supprimer le fichier téléchargé du disque',
     title_cancel_dl: 'Arrêter le téléchargement et supprimer le fichier partiel', title_remove_dl: 'Retirer de la liste (conserve le fichier)',
@@ -1337,15 +1387,29 @@ $('#copyJdClipboard').onclick=async()=>{
 /* ---- Direct download into a server folder (DEBRID_HUB_DOWNLOAD_DIR) ---- */
 const ACTIVE_DL = new Set(['queued','downloading']);
 function folderLabel(path){ return '/'+(path||''); }
+function joinPath(...parts){ return '/'+parts.filter(Boolean).join('/'); }
 function syncDownloadUi(){
   $('#downloadsBtn').hidden = !DL.enabled;
-  $('#dlFolderBtn').hidden = !DL.enabled;
   $('#dlStart').hidden = !DL.enabled;
+  $('#dlSettings').hidden = !DL.enabled;
   const chosen = DL.folder!==null;
   $('#dlFolderLabel').textContent = chosen ? folderLabel(DL.folder) : t('folder_choose');
   const warn = chosen && DL.persistent===false;
   $('#dlFolderBtn').classList.toggle('warn', warn);
-  $('#dlFolderBtn').title = t('title_pick_folder')+(chosen?' — '+folderLabel(DL.folder):'')+(warn?'\n'+t('title_not_persistent'):'');
+  $('#dlFolderWarn').innerHTML = t('folder_not_persistent'); $('#dlFolderWarn').hidden = !warn;
+  $('#dlStart').title = !chosen ? t('toast_choose_folder_first')
+    : (DL.organize ? t('title_download_sorted',{folder:folderLabel(DL.folder), movies:DL.movies_dir, series:DL.series_dir})
+                   : t('title_download_to',{folder:folderLabel(DL.folder)})) + (warn?'\n'+t('title_not_persistent'):'');
+  $('#dlOrganize').checked = !!DL.organize;
+  $('#dlOrganizeOpts').hidden = !DL.organize;
+  if(document.activeElement!==$('#dlMoviesDir')) $('#dlMoviesDir').value = DL.movies_dir;
+  if(document.activeElement!==$('#dlSeriesDir')) $('#dlSeriesDir').value = DL.series_dir;
+  const base = chosen ? DL.folder : '…';
+  $('#dlPreview').textContent = [
+    joinPath(base, DL.movies_dir, t('set_preview_movie'))+'/film.mkv',
+    joinPath(base, DL.series_dir, t('set_preview_series'))+'/'+t('set_preview_episodes')+'.mkv',
+    joinPath(base, t('set_preview_other')),
+  ].join('\n');
   const active = DL.jobs.filter(j=>ACTIVE_DL.has(j.status)).length;
   $('#dlCount').hidden = !active; $('#dlCount').textContent = active;
 }
@@ -1354,6 +1418,20 @@ function applyFolderState(d){
   if('locked' in d) DL.locked = !!d.locked;
   DL.folder = (d.folder===undefined) ? DL.folder : d.folder;
   DL.persistent = (d.persistent===undefined) ? null : d.persistent;
+  for(const k of ['organize','movies_dir','series_dir']) if(k in d) DL[k]=d[k];
+}
+async function saveDlSetting(patch){
+  try{
+    applyFolderState(await api('/api/download-folder',{method:'PUT',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify(patch)}));
+    toast(t('toast_setting_saved'));
+  }catch(e){ if(e.message!=='unauthorized') toast(t('toast_failed',{msg:e.message}),true); }
+  syncDownloadUi();
+}
+$('#dlOrganize').onchange=e=>saveDlSetting({organize:e.target.checked});
+for(const [id,key] of [['#dlMoviesDir','movies_dir'],['#dlSeriesDir','series_dir']]){
+  $(id).onchange=e=>{ const v=e.target.value.trim(); if(v && v!==DL[key]) saveDlSetting({[key]:v}); else e.target.value=DL[key]; };
+  $(id).onkeydown=e=>{ if(e.key==='Enter') e.target.blur(); };
 }
 async function loadDownloads(){
   try{ applyFolderState(await api('/api/download-folder')); }
@@ -1535,6 +1613,7 @@ $('#keybtn').onclick=()=>promptKey(false);
 /* ---- Provider API keys (encrypted server-side) ---- */
 const PROVIDERS=[['realdebrid','Real-Debrid'],['alldebrid','AllDebrid'],['torbox','TorBox']];
 async function openConfig(){
+  try{ applyFolderState(await api('/api/download-folder')); syncDownloadUi(); }catch(e){}
   let data;
   try{ data=await api('/api/config'); }
   catch(e){ if(e.message!=='unauthorized') toast(t('toast_config_load_failed',{msg:e.message}),true); return; }

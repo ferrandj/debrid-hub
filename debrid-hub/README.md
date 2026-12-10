@@ -15,7 +15,7 @@ One place to see every link across your debrid accounts — **Real-Debrid, AllDe
 - **Manage downloads in place**: delete a single file, a whole season, or an entire series — or multi-select and delete in bulk — straight from the UI/CLI/API. Deletions hit each provider's own API.
 - Resolves the actual direct download URL on demand (links are metered/locked on some services, so this happens when you copy, not when you browse).
 - **JD2 tray**: tick several links, hit *Copy for JD2*, and every direct URL lands on your clipboard newline-separated. JDownloader2 monitors the clipboard by default, so it auto-catches them into the LinkGrabber — or just paste.
-- **Direct download to a folder**: pick a folder on the server right from the tray, and **Download here** makes the server download the files straight into it — no JD2, no config needed, with a live progress panel. See [Direct download to a folder](#direct-download-to-a-folder-no-jd2).
+- **Direct download to a folder**: set a folder on the server in ⚙ Settings, and **Download** makes the server download the files straight into it, auto-sorted into `Films/<Title (Year)>/` and `Series/<Show>/` — no JD2, no env var needed, with a live progress panel. See [Direct download to a folder](#direct-download-to-a-folder-no-jd2).
 - **JD2 watch folder (alongside the clipboard, not instead of it)**: set `DEBRID_HUB_WATCH_DIR` to a folder mounted into the container and a second tray button, **Start Download**, appears next to Copy for JD2 — it writes a `.crawljob` file (JDownloader2's native link-container format, named after what you're downloading + a timestamp) straight into that folder, for JDownloader2's own **FolderWatch** extension to pick up. Optionally set `DEBRID_HUB_WATCH_CLEANUP_MINUTES` to auto-purge files from that folder once they're older than N minutes. See [JD2: clipboard or watch folder](#jd2-clipboard-or-watch-folder) below.
 - **Debug mode**: `?debug=true` on `/api/links`, `debrid-hub list --debug`, or the **🐛 Debug** button in the UI show the exact outbound request/response for every provider call that last listing made (secrets redacted) — for when a provider changes their API out from under you.
 - **Discover**: a separate tab that browses/searches content through **Stremio-protocol addons** you configure — metadata (posters, cast, descriptions) and, for debrid-integrated addons, sources you can push straight into a debrid account with one click. No Stremio app needed. See [Discover](#discover-content-via-stremio-addons) below.
@@ -158,24 +158,38 @@ This only prunes by file age; JD2's own FolderWatch settings control whether
 
 ## Direct download to a folder (no JD2)
 
-Want the files themselves, without JDownloader2 at all? Nothing to configure:
-select links, then in the tray:
+Want the files themselves, without JDownloader2 at all? Select links, then
+hit **⬇ Download** in the tray: *the server* (the machine running Debrid
+Hub) streams each file straight into your download folder.
 
-- **📁 folder** — opens a folder picker on the **server** (the machine
-  running Debrid Hub): browse, create folders, then **Use this folder**. The
-  choice is saved server-side (in the data dir), so every browser uses it.
-- **Download here** — resolves the selected links and has *the server* stream
-  each file straight into that folder, under its real filename. If no folder
-  was chosen yet, the picker opens first and the download starts right after.
+Everything is set in **⚙ Settings → Direct download** (saved server-side in
+the data dir, so every browser uses it):
+
+- **Download folder** — **Change…** opens a folder picker on the server:
+  browse, create folders, **Use this folder**. If none is set yet, Download
+  opens the picker first and starts right after.
+- **Sort automatically** (on by default) — each file goes into a folder per
+  title, based on its name:
+  ```
+  <folder>/Films/Big Buck Bunny (2008)/Big.Buck.Bunny.2008.2160p.mkv
+  <folder>/Series/Pioneer One/Pioneer.One.S01E01.1080p.mkv     (all episodes together)
+  <folder>/ubuntu-24.04.iso                                    (non-video files: not sorted)
+  ```
+  Episodes are recognised the same way as the Library's series grouping
+  (`S01E02`, `1x02`, `Season 1 Episode 2`, whole-season packs); any other
+  video/subtitle file is a movie, titled from the name up to its year
+  (`Title (Year)`) or its first release tag (`1080p`, `WEB-DL`, `MULTI`…).
+  An existing title folder that differs only by case is reused. The
+  **Films** / **Series** folder names can be renamed there too.
 
 A **⬇ Downloads** button in the header (with a badge while anything is
-running) shows each download's progress, speed and status. **Cancel** stops
-a download and deletes its partial file; on a finished one, **Delete file**
-removes it from disk, **Remove** just clears it from the list. Downloads run server-side, so they keep going if you close the page.
+running) shows each download's progress, speed, status and destination.
+**Cancel** stops a download and deletes its partial file; on a finished one,
+**Delete file** removes it from disk, **Remove** just clears it from the
+list. Downloads run server-side, so they keep going if you close the page.
 Files are written as `<name>.part` and renamed only once complete; an
-existing file is never overwritten (`name (1).ext` instead); a cancelled or
-failed download leaves nothing behind. The job list lives in memory — it's
-reset on restart, the files are not.
+existing file is never overwritten (`name (1).ext` instead). The job list
+lives in memory — it's reset on restart, the files are not.
 
 **In Docker, mount the folder you want the files in**, otherwise they land
 inside the container and are lost the next time it's recreated (e.g. on
@@ -239,7 +253,7 @@ Base URL `http://host:8080`. If `DEBRID_HUB_API_KEY` is set, send `Authorization
 | POST | `/api/delete` | body `{"ids":["…"]}` (or `{"id":"…"}`) → delete from provider; per-id `{"ok":true}`/`{"error":…}` |
 | GET | `/api/watchfolder` | whether a JD2 watch folder is configured + its cleanup interval |
 | POST | `/api/watchfolder/drop` | body `{"ids":["…"], "name":"…"}` → resolve and write a `.crawljob` file into the watch folder |
-| GET / PUT | `/api/download-folder` | the saved destination folder for direct downloads (+ whether it's on a mounted volume) / set it |
+| GET / PUT | `/api/download-folder` | direct-download settings: destination folder (+ whether it's on a mounted volume), auto-sort on/off, Films/Series folder names |
 | GET | `/api/download-folders?path=…` | subfolders of `path` (relative to `/`, or to `DEBRID_HUB_DOWNLOAD_DIR` when set), for the folder picker |
 | POST | `/api/download-folders` | body `{"path":"Movies","name":"2026"}` → create a folder |
 | GET | `/api/downloads` | server-side download jobs with progress |

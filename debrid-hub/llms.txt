@@ -51,7 +51,7 @@ Key facts for agents:
 - `GET /api/config` / `PUT /api/config` / `DELETE /api/config/{provider}` — encrypted key management (never returns key values)
 - `POST /api/config/reload` — re-read the encrypted store from disk and rebuild live providers (pick up a key written out-of-band, e.g. via `docker compose exec`)
 - `GET /health` — liveness
-- `GET|PUT /api/download-folder` `{folder}` — destination folder for direct downloads, chosen in the UI and saved server-side (+ `persistent`: on a mounted volume?)
+- `GET|PUT /api/download-folder` `{folder?, organize?, movies_dir?, series_dir?}` — direct-download settings, saved server-side: destination (+ `persistent`: on a mounted volume?) and auto-sort into `<movies_dir>/<Title (Year)>/` and `<series_dir>/<Show>/`
 - `GET /api/download-folders?path=` / `POST /api/download-folders` `{path,name}` — browse/create folders (relative to `/`, or confined to `DEBRID_HUB_DOWNLOAD_DIR` when set)
 - `POST /api/downloads` `{ids:[...], folder?:"..."}` — resolve + download server-side (default: saved folder); `GET /api/downloads` progress; `POST /api/downloads/{id}/cancel`, `DELETE /api/downloads/{id}`, `POST /api/downloads/clear`
 - `GET|POST|DELETE /api/addons` — list/add/remove Stremio-protocol addon manifest URLs (encrypted, never returned)

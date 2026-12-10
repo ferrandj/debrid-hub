@@ -12,7 +12,9 @@ from debrid_hub.config import Settings
 from debrid_hub.downloader import (
     DownloadManager,
     FolderError,
+    classify,
     filename_from_response,
+    resolve_child,
     is_persistent,
     load_saved_folder,
     mount_points,
@@ -233,6 +235,7 @@ class TestDownloadApi:
         rel = str(dest).lstrip("/")
         with app_client(data_dir=data_dir, enable_mock=True) as client:
             client.app.state.downloads._client = httpx.AsyncClient(transport=_transport())
+            client.put("/api/download-folder", json={"organize": False})
             client.put("/api/download-folder", json={"folder": rel})
             link = client.get("/api/links").json()["links"][0]
             r = client.post("/api/downloads", json={"id": link["id"]}).json()
@@ -265,6 +268,7 @@ class TestDownloadApi:
         root = tmp_path / "dl"
         with app_client(data_dir=data_dir, enable_mock=True, download_dir=str(root)) as client:
             client.app.state.downloads._client = httpx.AsyncClient(transport=_transport())
+            client.put("/api/download-folder", json={"organize": False})
             link = client.get("/api/links").json()["links"][0]
             r = client.post("/api/downloads", json={"ids": [link["id"]], "folder": "Movies"}).json()
             assert r["ok"] is True and r["queued"] == 1
@@ -286,6 +290,7 @@ class TestDownloadApi:
         root = tmp_path / "dl"
         with app_client(data_dir=data_dir, enable_mock=True, download_dir=str(root)) as client:
             client.app.state.downloads._client = httpx.AsyncClient(transport=_transport())
+            client.put("/api/download-folder", json={"organize": False})
             (root / "Movies").mkdir(parents=True)
             (root / "Movies" / "keep.txt").write_text("other file")
             link = client.get("/api/links").json()["links"][0]
@@ -322,3 +327,74 @@ class TestDownloadApi:
             assert client.get("/api/downloads").status_code == 401
             assert client.get("/api/download-folders").status_code == 401
             assert client.post("/api/downloads", json={"id": "x"}).status_code == 401
+
+
+class TestClassify:
+    @pytest.mark.parametrize(
+        "name,expected",
+        [
+            ("Pioneer.One.S01E01.1080p.WEB-DL.mkv", ["Series", "Pioneer One"]),
+            ("Show.1x05.avi", ["Series", "Show"]),
+            ("Show Name Season 2 Episode 3.mp4", ["Series", "Show Name"]),
+            ("Show.Name.2019.S01E01.mkv", ["Series", "Show Name"]),
+            ("from.s02e03.mkv", ["Series", "From"]),
+            ("Breaking.Bad.S03.COMPLETE.1080p.mkv", ["Series", "Breaking Bad"]),
+            ("Show.S01E01.FRENCH.srt", ["Series", "Show"]),
+            ("Big.Buck.Bunny.2160p.HDR.mkv", ["Films", "Big Buck Bunny"]),
+            ("Blade.Runner.2049.2017.1080p.BluRay.x264.mkv", ["Films", "Blade Runner 2049 (2017)"]),
+            ("2001.A.Space.Odyssey.1968.REMUX.mkv", ["Films", "2001 A Space Odyssey (1968)"]),
+            ("The Matrix (1999) [1080p].mp4", ["Films", "The Matrix (1999)"]),
+            ("Dune.Part.Two.2024.MULTI.TRUEFRENCH.2160p.WEB-DL.mkv", ["Films", "Dune Part Two (2024)"]),
+            ("Inception.mkv", ["Films", "Inception"]),
+            ("ubuntu-24.04.2-desktop-amd64.iso", []),
+            ("photos-backup-2025.tar", []),
+            ("Some.Show.S01E01.nfo", []),
+        ],
+    )
+    def test_classify(self, name, expected):
+        assert classify(name) == expected
+
+    def test_custom_folder_names(self):
+        assert classify("Inception.mkv", "Movies", "TV")[0] == "Movies"
+        assert classify("A.S01E01.mkv", "Movies", "TV")[0] == "TV"
+
+    def test_resolve_child_reuses_other_case(self, tmp_path):
+        (tmp_path / "FROM").mkdir()
+        assert resolve_child(tmp_path, "From") == tmp_path / "FROM"
+        assert resolve_child(tmp_path, "Other") == tmp_path / "Other"
+
+
+class TestOrganizeApi:
+    def test_settings_roundtrip(self, data_dir, tmp_path):
+        with app_client(data_dir=data_dir, download_dir=str(tmp_path)) as client:
+            body = client.get("/api/download-folder").json()
+            assert (body["organize"], body["movies_dir"], body["series_dir"]) == (True, "Films", "Series")
+            body = client.put("/api/download-folder", json={"movies_dir": "Movies", "series_dir": "TV/Shows"}).json()
+            assert body["movies_dir"] == "Movies" and body["series_dir"] == "TV_Shows"
+            assert client.put("/api/download-folder", json={"organize": False}).json()["organize"] is False
+            assert client.get("/api/download-folder").json()["movies_dir"] == "Movies"
+            assert client.put("/api/download-folder", json={"series_dir": ".."}).status_code == 400
+            assert client.put("/api/download-folder", json={}).status_code == 400
+
+    def test_downloads_sorted_into_title_folders(self, data_dir, tmp_path):
+        root = tmp_path / "dl"
+        with app_client(data_dir=data_dir, enable_mock=True, download_dir=str(root)) as client:
+            client.app.state.downloads._client = httpx.AsyncClient(transport=_transport())
+            (root / "Series" / "PIONEER ONE").mkdir(parents=True)  # existing folder, other case
+            links = {l["name"]: l["id"] for l in client.get("/api/links").json()["links"]}
+            ids = [
+                links["Big.Buck.Bunny.2160p.HDR.mkv"],
+                links["Pioneer.One.S01E01.1080p.WEB-DL.mkv"],
+                links["Pioneer.One.S02E01.1080p.WEB-DL.mkv"],
+                links["ubuntu-24.04.2-desktop-amd64.iso"],
+            ]
+            jobs = client.post("/api/downloads", json={"ids": ids, "folder": ""}).json()["jobs"]
+            assert [j["folder"] for j in jobs] == ["Films/Big Buck Bunny", "Series/PIONEER ONE", "Series/PIONEER ONE", ""]
+            for _ in range(300):
+                if all(j["status"] == "done" for j in client.get("/api/downloads").json()["jobs"]):
+                    break
+                time.sleep(0.01)
+        assert (root / "Films" / "Big Buck Bunny" / "Big.Buck.Bunny.2160p.HDR.mkv").exists()
+        assert (root / "Series" / "PIONEER ONE" / "Pioneer.One.S01E01.1080p.WEB-DL.mkv").exists()
+        assert (root / "Series" / "PIONEER ONE" / "Pioneer.One.S02E01.1080p.WEB-DL.mkv").exists()
+        assert (root / "ubuntu-24.04.2-desktop-amd64.iso").exists()

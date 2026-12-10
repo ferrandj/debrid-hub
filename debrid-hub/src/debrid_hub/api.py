@@ -18,8 +18,10 @@ from .downloader import (
     load_saved_folder,
     make_folder,
     rel_of,
+    safe_filename,
     safe_subpath,
-    save_folder,
+    load_prefs,
+    save_prefs,
 )
 from .aggregator import Aggregator, filter_sort
 from .config import Settings, get_settings
@@ -67,9 +69,15 @@ class DownloadRequest(BaseModel):
 
 
 class SetFolderRequest(BaseModel):
-    """The destination folder for direct downloads, relative to the browse root."""
+    """Direct-download settings. Omit a field to leave it unchanged."""
 
-    folder: str = Field(description="Folder path relative to the browse root ('' = the root).")
+    folder: str | None = Field(default=None, description="Folder path relative to the browse root ('' = the root).")
+    organize: bool | None = Field(
+        default=None,
+        description="Sort downloads into <movies_dir>/<Title (Year)>/ and <series_dir>/<Show>/ subfolders.",
+    )
+    movies_dir: str | None = Field(default=None, description="Name of the movies subfolder (default 'Films').")
+    series_dir: str | None = Field(default=None, description="Name of the series subfolder (default 'Series').")
 
 
 class CreateFolderRequest(BaseModel):
@@ -318,29 +326,56 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 pass
         return "" if locked else None
 
-    @app.get("/api/download-folder", dependencies=[Depends(auth)])
-    async def get_download_folder():
-        """The current destination folder (`null` if none chosen yet), whether
-        it's locked under DEBRID_HUB_DOWNLOAD_DIR, and -- inside a container --
-        whether it's on a mounted volume (`persistent`)."""
+    def _download_settings() -> dict:
+        prefs = load_prefs(settings.data_dir)
         folder = _current_folder()
         persistent = is_persistent(safe_subpath(browse_root, folder)) if folder is not None else None
-        return {"enabled": True, "locked": locked, "folder": folder, "persistent": persistent}
+        return {
+            "enabled": True,
+            "locked": locked,
+            "folder": folder,
+            "persistent": persistent,
+            "organize": prefs["organize"],
+            "movies_dir": prefs["movies_dir"],
+            "series_dir": prefs["series_dir"],
+        }
+
+    @app.get("/api/download-folder", dependencies=[Depends(auth)])
+    async def get_download_folder():
+        """Direct-download settings: the destination folder (`null` if none
+        chosen yet), whether it's locked under DEBRID_HUB_DOWNLOAD_DIR,
+        whether -- inside a container -- it's on a mounted volume
+        (`persistent`), and the auto-sorting options."""
+        return _download_settings()
 
     @app.put("/api/download-folder", dependencies=[Depends(auth)])
     async def set_download_folder(body: SetFolderRequest):
+        """Update any of the direct-download settings (saved in the data dir)."""
+        updates: dict = {}
+        if body.folder is not None:
+            try:
+                target = safe_subpath(browse_root, body.folder)
+            except FolderError as exc:
+                raise HTTPException(status_code=400, detail=str(exc))
+            if not target.is_dir():
+                raise HTTPException(status_code=400, detail="Folder does not exist.")
+            updates["folder"] = rel_of(browse_root, target)
+        if body.organize is not None:
+            updates["organize"] = body.organize
+        for key in ("movies_dir", "series_dir"):
+            value = getattr(body, key)
+            if value is not None:
+                clean = safe_filename(value)
+                if not clean:
+                    raise HTTPException(status_code=400, detail=f"Invalid folder name for {key}.")
+                updates[key] = clean
+        if not updates:
+            raise HTTPException(status_code=400, detail="Nothing to update.")
         try:
-            target = safe_subpath(browse_root, body.folder)
-        except FolderError as exc:
-            raise HTTPException(status_code=400, detail=str(exc))
-        if not target.is_dir():
-            raise HTTPException(status_code=400, detail="Folder does not exist.")
-        folder = rel_of(browse_root, target)
-        try:
-            save_folder(settings.data_dir, folder)
+            save_prefs(settings.data_dir, **updates)
         except OSError as exc:
             raise HTTPException(status_code=500, detail=f"{type(exc).__name__}: {exc}")
-        return {"ok": True, "locked": locked, "folder": folder, "persistent": is_persistent(target)}
+        return {"ok": True, **_download_settings()}
 
     @app.get("/api/download-folders", dependencies=[Depends(auth)])
     async def download_folders(path: str = ""):
@@ -387,12 +422,14 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             names = {l.id: l.name for l in await agg.list_links()}
         except Exception:  # noqa: BLE001 -- names are only a nicety
             names = {}
+        prefs = load_prefs(settings.data_dir)
+        organize = prefs if prefs["organize"] else None
         jobs: list[dict] = []
         errors: dict[str, str] = {}
         for link_id in ids:
             try:
                 url = await agg.resolve(link_id)
-                jobs.append(downloads.enqueue(url, folder, names.get(link_id)).to_dict())
+                jobs.append(downloads.enqueue(url, folder, names.get(link_id), organize).to_dict())
             except Exception as exc:  # noqa: BLE001
                 errors[link_id] = f"{type(exc).__name__}: {exc}"
         return {"ok": bool(jobs), "queued": len(jobs), "jobs": jobs, "errors": errors or None}

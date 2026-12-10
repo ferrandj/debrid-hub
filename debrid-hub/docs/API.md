@@ -208,14 +208,23 @@ mounted volume (`false` = in the container's own layer, lost when it's
 recreated); `null` outside a container.
 
 ### `GET /api/download-folder` · `PUT /api/download-folder`
-The destination saved from the UI (in the data dir), used when
-`POST /api/downloads` has no `folder`.
+Direct-download settings, saved from the UI (in the data dir). `folder` is
+used when `POST /api/downloads` has no `folder`.
 ```json
-{ "enabled": true, "locked": false, "folder": "downloads/movies", "persistent": true }
+{ "enabled": true, "locked": false, "folder": "downloads", "persistent": true,
+  "organize": true, "movies_dir": "Films", "series_dir": "Series" }
 ```
 `folder` is `null` until one is chosen (or `""` = the root when `locked`).
-`PUT` body (`SetFolderRequest`): `{ "folder": "downloads/movies" }` → same
-shape plus `"ok": true`; `400` if it doesn't exist or is outside the root.
+`PUT` body (`SetFolderRequest`): any of `folder`, `organize`, `movies_dir`,
+`series_dir` (others unchanged) → same shape plus `"ok": true`; `400` if the
+folder doesn't exist / is outside the root, or a name is invalid.
+
+**Auto-sort** (`organize`, default on): each file goes into
+`<folder>/<series_dir>/<Show>/` when its name is an episode (`S01E02`,
+`1x02`, `Season 1 Episode 2`) or a season pack, `<folder>/<movies_dir>/<Title (Year)>/`
+for any other video/subtitle file, and `<folder>/` itself otherwise. A title
+folder that already exists with a different case is reused. Each job's
+`folder` reports where it actually went.
 
 ### `GET /api/download-folders?path=<rel>`
 ```json

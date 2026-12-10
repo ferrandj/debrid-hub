@@ -588,7 +588,7 @@
     "/api/download-folder": {
       "get": {
         "summary": "Get Download Folder",
-        "description": "The current destination folder (`null` if none chosen yet), whether\nit's locked under DEBRID_HUB_DOWNLOAD_DIR, and -- inside a container --\nwhether it's on a mounted volume (`persistent`).",
+        "description": "Direct-download settings: the destination folder (`null` if none\nchosen yet), whether it's locked under DEBRID_HUB_DOWNLOAD_DIR,\nwhether -- inside a container -- it's on a mounted volume\n(`persistent`), and the auto-sorting options.",
         "operationId": "get_download_folder_api_download_folder_get",
         "parameters": [
           {
@@ -631,6 +631,7 @@
       },
       "put": {
         "summary": "Set Download Folder",
+        "description": "Update any of the direct-download settings (saved in the data dir).",
         "operationId": "set_download_folder_api_download_folder_put",
         "parameters": [
           {
@@ -2039,17 +2040,57 @@
       "SetFolderRequest": {
         "properties": {
           "folder": {
-            "type": "string",
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Folder",
             "description": "Folder path relative to the browse root ('' = the root)."
+          },
+          "organize": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Organize",
+            "description": "Sort downloads into <movies_dir>/<Title (Year)>/ and <series_dir>/<Show>/ subfolders."
+          },
+          "movies_dir": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Movies Dir",
+            "description": "Name of the movies subfolder (default 'Films')."
+          },
+          "series_dir": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Series Dir",
+            "description": "Name of the series subfolder (default 'Series')."
           }
         },
         "type": "object",
-        "required": [
-          "folder"
-        ],
         "title": "SetFolderRequest",
-        "description": "The destination folder for direct downloads, relative to the browse root."
+        "description": "Direct-download settings. Omit a field to leave it unchanged."
       },
       "TriggerRequest": {
         "properties": {
