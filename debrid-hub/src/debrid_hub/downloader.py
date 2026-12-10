@@ -11,6 +11,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import itertools
+import json
 import re
 import time
 from dataclasses import dataclass, field
@@ -85,7 +86,7 @@ def list_folders(root: str, rel: str | None = None) -> dict:
     )
     path = rel_of(root, target)
     parent = None if not path else (path.rsplit("/", 1)[0] if "/" in path else "")
-    return {"path": path, "parent": parent, "folders": folders}
+    return {"path": path, "parent": parent, "folders": folders, "persistent": is_persistent(target)}
 
 
 def make_folder(root: str, rel: str | None, name: str) -> str:
@@ -99,6 +100,67 @@ def make_folder(root: str, rel: str | None, name: str) -> str:
     target = safe_subpath(root, (rel_of(root, parent) + "/" + clean).lstrip("/"))
     target.mkdir(exist_ok=True)
     return rel_of(root, target)
+
+
+# -- Saved destination folder (chosen in the UI, persisted in the data dir) -
+
+_PREFS_FILE = "download.json"
+
+
+def load_saved_folder(data_dir: str) -> str | None:
+    """The destination folder last chosen in the UI, or None if never set."""
+    try:
+        data = json.loads((Path(data_dir) / _PREFS_FILE).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    folder = data.get("folder") if isinstance(data, dict) else None
+    return folder if isinstance(folder, str) else None
+
+
+def save_folder(data_dir: str, folder: str) -> None:
+    path = Path(data_dir) / _PREFS_FILE
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps({"folder": folder}), encoding="utf-8")
+
+
+# -- "Will this survive a container recreate?" -----------------------------
+
+def _unescape_mount(p: str) -> str:
+    return re.sub(r"\\([0-7]{3})", lambda m: chr(int(m.group(1), 8)), p)
+
+
+def mount_points(mountinfo: str) -> list[str]:
+    """Mount points listed in a /proc/self/mountinfo dump."""
+    points = []
+    for line in mountinfo.splitlines():
+        fields = line.split()
+        if len(fields) > 4:
+            points.append(_unescape_mount(fields[4]))
+    return points
+
+
+def is_persistent(path: Path, in_container: bool | None = None, mountinfo: str | None = None) -> bool | None:
+    """Inside a container, whether `path` lives on a mounted volume (True) or
+    in the container's own writable layer, which is thrown away when the
+    container is recreated (False). None outside a container / when unknown."""
+    if in_container is None:
+        in_container = Path("/.dockerenv").exists() or Path("/run/.containerenv").exists()
+    if not in_container:
+        return None
+    if mountinfo is None:
+        try:
+            mountinfo = Path("/proc/self/mountinfo").read_text(encoding="utf-8")
+        except OSError:
+            return None
+    target = path.as_posix().rstrip("/") or "/"
+    best = "/"
+    for mp in mount_points(mountinfo):
+        mp_norm = mp.rstrip("/") or "/"
+        if mp_norm == "/" or mp_norm.startswith(("/proc", "/sys", "/dev")):
+            continue
+        if (target == mp_norm or target.startswith(mp_norm + "/")) and len(mp_norm) > len(best):
+            best = mp_norm
+    return best != "/"
 
 
 def filename_from_response(resp: httpx.Response) -> str:

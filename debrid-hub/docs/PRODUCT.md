@@ -288,7 +288,7 @@ vars and `PUT /api/config` entirely.
 | `DEBRID_HUB_DATA_DIR` | `~/.config/debrid-hub` | encrypted credential store location |
 | `DEBRID_HUB_SECRET_KEY` | auto | master key for the store (else a generated `secret.key`) |
 | `DEBRID_HUB_WATCH_DIR` / `DEBRID_HUB_WATCH_CLEANUP_MINUTES` | — / `0` | JD2 FolderWatch drop folder + optional age-based purge |
-| `DEBRID_HUB_DOWNLOAD_DIR` | — | root folder for direct server-side downloads ("Download here"); folders picked in the UI are relative to it and confined to it (`downloader.py`) |
+| `DEBRID_HUB_DOWNLOAD_DIR` | — | optional: lock direct downloads ("Download here") inside this folder. Unset, the folder is picked anywhere on the server from the UI (saved in the data dir) (`downloader.py`) |
 | `DEBRID_HUB_DOWNLOAD_CONCURRENCY` | `2` | how many direct downloads run at once |
 
 ## Extending

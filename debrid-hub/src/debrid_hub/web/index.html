@@ -265,6 +265,10 @@
   .fp-item .nm{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   .fp-item .go{color:var(--muted)}
   .fp-empty{padding:16px;text-align:center;color:var(--muted);font-size:12px}
+  .fp-warn{margin:0 0 10px;padding:8px 11px;border:1px solid #5a4a20;background:#231f12;border-radius:8px;
+    color:#f5d58a;font-size:12px;line-height:1.45}
+  .fp-warn[hidden]{display:none}
+  .dl-folder.warn{color:#f5d58a;border-color:#5a4a20}
   .dl-card{max-width:640px;max-height:82vh;display:flex;flex-direction:column}
   .dl-card .modal-head,.dl-card .modal-note,.dl-card .modal-actions{flex:none}
   #dlList{flex:1;min-height:0;overflow-y:auto}
@@ -579,8 +583,9 @@
   <div class="modal-card">
     <div class="modal-head"><b data-i18n="folder_title">Download folder</b>
       <button class="iconbtn" id="folderClose" data-i18n-title="title_close" title="Close">✕</button></div>
-    <p class="modal-note" data-i18n="folder_note">Files are downloaded <b>by the server</b> into this folder (inside <code>DEBRID_HUB_DOWNLOAD_DIR</code>). Click a folder to open it, then <b>Use this folder</b>.</p>
+    <p class="modal-note" id="fpNote">Files are downloaded <b>by the server</b> into this folder.</p>
     <div class="fp-crumbs" id="fpCrumbs"></div>
+    <div class="fp-warn" id="fpWarn" hidden></div>
     <div class="fp-list" id="fpList"></div>
     <div class="cfg-row" style="margin-top:12px;margin-bottom:0">
       <div class="cfg-input">
@@ -618,7 +623,7 @@ const $ = s => document.querySelector(s);
 let ALL = [], SELECTED = new Set(), AUTH = false;
 let CAPS = {};                 // provider -> [capabilities]
 let WATCH = {enabled:false, cleanup_minutes:0};   // JD2 watch-folder drop, in place of clipboard
-let DL = {enabled:false, folder: localStorage.getItem('debridhub_dl_folder') || '', jobs:[], timer:null};
+let DL = {enabled:false, locked:false, folder:null, persistent:null, jobs:[], timer:null};   // folder: null = not chosen yet
 let EXPANDED = new Set();      // open group keys
 let KEYIDS = {};               // group key -> [link ids] (rebuilt each render)
 const SEP = '§';
@@ -647,8 +652,12 @@ const I18N = {
     btn_start_download: 'Start Download', start_download_sending: 'Sending…',
     btn_download_here: 'Download here', title_pick_folder: 'Choose the download folder',
     btn_downloads: 'Downloads', title_downloads: 'Direct downloads to the server folder',
-    folder_title: 'Download folder', folder_root: 'Downloads',
-    folder_note: 'Files are downloaded <b>by the server</b> into this folder (inside <code>DEBRID_HUB_DOWNLOAD_DIR</code>). Click a folder to open it, then <b>Use this folder</b>.',
+    folder_title: 'Download folder', folder_root: 'Downloads', folder_root_fs: 'Server',
+    folder_note: 'Files are downloaded <b>by the server</b> (the machine running Debrid Hub) into this folder. Click a folder to open it, then <b>Use this folder</b>.',
+    folder_note_locked: 'Files are downloaded <b>by the server</b> into this folder (limited to <code>DEBRID_HUB_DOWNLOAD_DIR</code>). Click a folder to open it, then <b>Use this folder</b>.',
+    folder_choose: 'Choose a folder…', toast_choose_folder_first: 'Choose a download folder first',
+    folder_not_persistent: '⚠ This folder is inside the container, not on a mounted volume: files saved here are <b>lost when the container is recreated</b> (e.g. on update). Pick a folder you mounted as a volume.',
+    title_not_persistent: '⚠ not on a mounted volume — files are lost when the container is recreated',
     folder_new_placeholder: 'new folder name…', btn_create_folder: '+ Create', btn_use_folder: 'Use this folder',
     folder_empty: 'No subfolders here.', folder_up: 'Parent folder',
     toast_folder_failed: 'Folder error: {msg}', toast_folder_set: 'Download folder: {folder}',
@@ -737,8 +746,12 @@ const I18N = {
     btn_start_download: 'Démarrer le téléchargement', start_download_sending: 'Envoi…',
     btn_download_here: 'Télécharger ici', title_pick_folder: 'Choisir le dossier de téléchargement',
     btn_downloads: 'Téléchargements', title_downloads: 'Téléchargements directs vers le dossier du serveur',
-    folder_title: 'Dossier de téléchargement', folder_root: 'Téléchargements',
-    folder_note: 'Les fichiers sont téléchargés <b>par le serveur</b> dans ce dossier (dans <code>DEBRID_HUB_DOWNLOAD_DIR</code>). Cliquez sur un dossier pour l\'ouvrir, puis sur <b>Utiliser ce dossier</b>.',
+    folder_title: 'Dossier de téléchargement', folder_root: 'Téléchargements', folder_root_fs: 'Serveur',
+    folder_note: 'Les fichiers sont téléchargés <b>par le serveur</b> (la machine qui fait tourner Debrid Hub) dans ce dossier. Cliquez sur un dossier pour l\'ouvrir, puis sur <b>Utiliser ce dossier</b>.',
+    folder_note_locked: 'Les fichiers sont téléchargés <b>par le serveur</b> dans ce dossier (limité à <code>DEBRID_HUB_DOWNLOAD_DIR</code>). Cliquez sur un dossier pour l\'ouvrir, puis sur <b>Utiliser ce dossier</b>.',
+    folder_choose: 'Choisir un dossier…', toast_choose_folder_first: 'Choisissez d\'abord un dossier de téléchargement',
+    folder_not_persistent: '⚠ Ce dossier est à l\'intérieur du conteneur, pas sur un volume monté : les fichiers enregistrés ici sont <b>perdus quand le conteneur est recréé</b> (ex. lors d\'une mise à jour). Choisissez un dossier monté en volume.',
+    title_not_persistent: '⚠ pas sur un volume monté — fichiers perdus quand le conteneur est recréé',
     folder_new_placeholder: 'nom du nouveau dossier…', btn_create_folder: '+ Créer', btn_use_folder: 'Utiliser ce dossier',
     folder_empty: 'Aucun sous-dossier ici.', folder_up: 'Dossier parent',
     toast_folder_failed: 'Erreur de dossier : {msg}', toast_folder_set: 'Dossier de téléchargement : {folder}',
@@ -1319,30 +1332,35 @@ function syncDownloadUi(){
   $('#downloadsBtn').hidden = !DL.enabled;
   $('#dlFolderBtn').hidden = !DL.enabled;
   $('#dlStart').hidden = !DL.enabled;
-  $('#dlFolderLabel').textContent = folderLabel(DL.folder);
-  $('#dlFolderBtn').title = t('title_pick_folder')+' — '+folderLabel(DL.folder);
+  const chosen = DL.folder!==null;
+  $('#dlFolderLabel').textContent = chosen ? folderLabel(DL.folder) : t('folder_choose');
+  const warn = chosen && DL.persistent===false;
+  $('#dlFolderBtn').classList.toggle('warn', warn);
+  $('#dlFolderBtn').title = t('title_pick_folder')+(chosen?' — '+folderLabel(DL.folder):'')+(warn?'\n'+t('title_not_persistent'):'');
   const active = DL.jobs.filter(j=>ACTIVE_DL.has(j.status)).length;
   $('#dlCount').hidden = !active; $('#dlCount').textContent = active;
 }
+function applyFolderState(d){
+  DL.enabled = d.enabled!==false;
+  if('locked' in d) DL.locked = !!d.locked;
+  DL.folder = (d.folder===undefined) ? DL.folder : d.folder;
+  DL.persistent = (d.persistent===undefined) ? null : d.persistent;
+}
 async function loadDownloads(){
-  try{
-    const d = await api('/api/download-folders?path='+encodeURIComponent(DL.folder));
-    DL.enabled = !!d.enabled;
-    if(DL.enabled && d.path!==DL.folder) setDlFolder(d.path, true);
-  }catch(e){
-    // Remembered folder no longer exists -> fall back to the root.
-    if(e.message==='unauthorized') return;
-    try{ const d=await api('/api/download-folders'); DL.enabled=!!d.enabled; setDlFolder('', true); }
-    catch(e2){ DL.enabled=false; }
-  }
+  try{ applyFolderState(await api('/api/download-folder')); }
+  catch(e){ if(e.message==='unauthorized') return; DL.enabled=false; }
   syncDownloadUi();
   if(DL.enabled) await pollDownloads();
 }
-function setDlFolder(path, quiet){
-  DL.folder = path||'';
-  localStorage.setItem('debridhub_dl_folder', DL.folder);
+async function setDlFolder(path){
+  try{
+    const d=await api('/api/download-folder',{method:'PUT',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({folder:path||''})});
+    applyFolderState(d);
+  }catch(e){ if(e.message!=='unauthorized') toast(t('toast_folder_failed',{msg:e.message}),true); return false; }
   syncDownloadUi();
-  if(!quiet) toast(t('toast_folder_set',{folder:folderLabel(DL.folder)}));
+  toast(t('toast_folder_set',{folder:folderLabel(DL.folder)}), DL.persistent===false);
+  return true;
 }
 
 /* Folder picker */
@@ -1352,9 +1370,13 @@ async function fpNavigate(path){
   try{ d = await api('/api/download-folders?path='+encodeURIComponent(path||'')); }
   catch(e){ if(e.message!=='unauthorized') toast(t('toast_folder_failed',{msg:e.message}),true); return false; }
   FP.path = d.path;
+  if('locked' in d) DL.locked = !!d.locked;
+  $('#fpNote').innerHTML = t(DL.locked ? 'folder_note_locked' : 'folder_note');
+  $('#fpWarn').innerHTML = t('folder_not_persistent');
+  $('#fpWarn').hidden = d.persistent!==false;
   const parts = d.path ? d.path.split('/') : [];
   let acc = '';
-  $('#fpCrumbs').innerHTML = `<button data-path="">📁 ${esc(t('folder_root'))}</button>` +
+  $('#fpCrumbs').innerHTML = `<button data-path="">📁 ${esc(t(DL.locked?'folder_root':'folder_root_fs'))}</button>` +
     parts.map(p=>{ acc = acc ? acc+'/'+p : p; return `<i>/</i><button data-path="${esc(acc)}">${esc(p)}</button>`; }).join('');
   const up = d.parent!==null && d.parent!==undefined
     ? `<button class="fp-item" data-path="${esc(d.parent)}"><span>⬆</span><span class="nm">${esc(t('folder_up'))}</span></button>` : '';
@@ -1367,10 +1389,10 @@ async function fpNavigate(path){
 }
 async function openFolderPicker(){
   $('#fpNewName').value='';
-  if(!(await fpNavigate(DL.folder)) && !(await fpNavigate(''))) return;
+  if(!(await fpNavigate(DL.folder||'')) && !(await fpNavigate(''))) return;
   $('#folderModal').hidden=false;
 }
-function closeFolderPicker(){ $('#folderModal').hidden=true; }
+function closeFolderPicker(){ $('#folderModal').hidden=true; FP_THEN=null; }
 $('#fpCrumbs').onclick=e=>{ const b=e.target.closest('button[data-path]'); if(b) fpNavigate(b.dataset.path); };
 $('#fpList').onclick=e=>{ const b=e.target.closest('.fp-item'); if(b) fpNavigate(b.dataset.path); };
 async function fpCreate(){
@@ -1384,14 +1406,26 @@ async function fpCreate(){
 }
 $('#fpCreate').onclick=fpCreate;
 $('#fpNewName').onkeydown=e=>{ if(e.key==='Enter') fpCreate(); };
-$('#folderUse').onclick=()=>{ setDlFolder(FP.path); closeFolderPicker(); };
+let FP_THEN = null;   // action to run once a folder is chosen (e.g. the pending download)
+$('#folderUse').onclick=async()=>{
+  if(!(await setDlFolder(FP.path))) return;
+  const then=FP_THEN;
+  closeFolderPicker();
+  if(then) then();
+};
 $('#folderClose').onclick=closeFolderPicker; $('#folderCancel').onclick=closeFolderPicker;
 $('#folderModal').onclick=e=>{ if(e.target===$('#folderModal')) closeFolderPicker(); };
-$('#dlFolderBtn').onclick=openFolderPicker;
+$('#dlFolderBtn').onclick=()=>openFolderPicker();
 
 /* Start downloads */
 $('#dlStart').onclick=async()=>{
   const ids=[...SELECTED]; if(!ids.length) return;
+  if(DL.folder===null){
+    toast(t('toast_choose_folder_first'));
+    await openFolderPicker();
+    FP_THEN=()=>$('#dlStart').click();
+    return;
+  }
   const btn=$('#dlStart'); const orig=btn.innerHTML;
   btn.disabled=true; btn.textContent=t('copy_jd2_resolving');
   try{

@@ -13,6 +13,10 @@ from debrid_hub.downloader import (
     DownloadManager,
     FolderError,
     filename_from_response,
+    is_persistent,
+    load_saved_folder,
+    mount_points,
+    save_folder,
     list_folders,
     make_folder,
     safe_filename,
@@ -59,12 +63,13 @@ class TestPaths:
 
     def test_list_and_make_folders(self, tmp_path):
         root = str(tmp_path / "dl")
-        assert list_folders(root) == {"path": "", "parent": None, "folders": []}
+        assert list_folders(root) == {"path": "", "parent": None, "folders": [], "persistent": None}
         assert make_folder(root, "", "Movies") == "Movies"
         assert make_folder(root, "Movies", "2026") == "Movies/2026"
         (tmp_path / "dl" / ".hidden").mkdir()
         assert list_folders(root)["folders"] == ["Movies"]
-        assert list_folders(root, "Movies") == {"path": "Movies", "parent": "", "folders": ["2026"]}
+        assert list_folders(root, "Movies")["folders"] == ["2026"]
+        assert list_folders(root, "Movies")["parent"] == ""
         assert list_folders(root, "Movies/2026")["parent"] == "Movies"
 
     def test_make_folder_rejects_bad_names(self, tmp_path):
@@ -173,18 +178,83 @@ def app_client(**kw):
     return TestClient(app=create_app(Settings(**kw)))
 
 
+MOUNTINFO = (
+    "22 1 0:21 / / rw - overlay overlay rw\n"
+    "23 22 0:22 / /proc rw - proc proc rw\n"
+    "30 22 8:1 /volume1/media /media rw - ext4 /dev/sda1 rw\n"
+    "31 22 8:1 /volume1/x /mnt/My\\040Disk rw - ext4 /dev/sda1 rw\n"
+)
+
+
+class TestPersistence:
+    def test_mount_points_unescape(self):
+        assert "/mnt/My Disk" in mount_points(MOUNTINFO)
+
+    def test_outside_container_is_unknown(self, tmp_path):
+        assert is_persistent(tmp_path, in_container=False) is None
+
+    def test_on_volume_vs_container_layer(self):
+        from pathlib import Path
+
+        assert is_persistent(Path("/media/films"), True, MOUNTINFO) is True
+        assert is_persistent(Path("/media"), True, MOUNTINFO) is True
+        assert is_persistent(Path("/mnt/My Disk/a"), True, MOUNTINFO) is True
+        assert is_persistent(Path("/mediaX"), True, MOUNTINFO) is False
+        assert is_persistent(Path("/app/downloads"), True, MOUNTINFO) is False
+        assert is_persistent(Path("/proc/1"), True, MOUNTINFO) is False
+
+    def test_saved_folder_roundtrip(self, tmp_path):
+        assert load_saved_folder(str(tmp_path)) is None
+        save_folder(str(tmp_path / "new"), "Movies/2026")
+        assert load_saved_folder(str(tmp_path / "new")) == "Movies/2026"
+
+
 class TestDownloadApi:
-    def test_disabled_by_default(self, data_dir):
+    def test_no_env_var_browses_whole_filesystem(self, data_dir, tmp_path):
         with app_client(data_dir=data_dir) as client:
-            assert client.get("/api/download-folders").json()["enabled"] is False
-            assert client.get("/api/downloads").json() == {"enabled": False, "jobs": []}
-            assert client.post("/api/downloads", json={"id": "x"}).status_code == 400
+            assert client.get("/api/download-folder").json()["folder"] is None
+            assert client.get("/api/download-folder").json()["locked"] is False
+            body = client.get("/api/download-folders").json()
+            assert body["enabled"] is True and body["path"] == "" and body["parent"] is None
+            rel = str(tmp_path).lstrip("/")
+            assert client.get("/api/download-folders", params={"path": rel}).json()["path"] == rel
+            # no folder chosen yet -> asks for one
+            r = client.post("/api/downloads", json={"id": "x"})
+            assert r.status_code == 400 and "Choose" in r.json()["detail"]
+            # choose one in the app; it's saved server-side
+            r = client.put("/api/download-folder", json={"folder": rel}).json()
+            assert r["ok"] is True and r["folder"] == rel
+            assert client.get("/api/download-folder").json()["folder"] == rel
+            assert client.put("/api/download-folder", json={"folder": rel + "/missing"}).status_code == 400
+
+    def test_downloads_use_saved_folder(self, data_dir, tmp_path):
+        dest = tmp_path / "anywhere"
+        dest.mkdir()
+        rel = str(dest).lstrip("/")
+        with app_client(data_dir=data_dir, enable_mock=True) as client:
+            client.app.state.downloads._client = httpx.AsyncClient(transport=_transport())
+            client.put("/api/download-folder", json={"folder": rel})
+            link = client.get("/api/links").json()["links"][0]
+            r = client.post("/api/downloads", json={"id": link["id"]}).json()
+            assert r["queued"] == 1 and r["jobs"][0]["folder"] == rel
+            for _ in range(200):
+                job = client.get("/api/downloads").json()["jobs"][0]
+                if job["status"] == "done":
+                    break
+                time.sleep(0.01)
+            assert (dest / job["name"]).read_bytes() == PAYLOAD
+
+    def test_locked_root_defaults_to_root(self, data_dir, tmp_path):
+        with app_client(data_dir=data_dir, download_dir=str(tmp_path / "dl")) as client:
+            body = client.get("/api/download-folder").json()
+            assert body["locked"] is True and body["folder"] == ""
 
     def test_folder_browsing_and_creation(self, data_dir, tmp_path):
         root = tmp_path / "dl"
         with app_client(data_dir=data_dir, download_dir=str(root)) as client:
             body = client.get("/api/download-folders").json()
-            assert body == {"enabled": True, "path": "", "parent": None, "folders": []}
+            assert body["enabled"] is True and body["locked"] is True
+            assert (body["path"], body["parent"], body["folders"]) == ("", None, [])
             r = client.post("/api/download-folders", json={"path": "", "name": "Séries"})
             assert r.json() == {"ok": True, "path": "Séries"}
             assert client.get("/api/download-folders").json()["folders"] == ["Séries"]
@@ -219,7 +289,7 @@ class TestDownloadApi:
 
     def test_bad_id_reported_per_link(self, data_dir, tmp_path):
         with app_client(data_dir=data_dir, enable_mock=True, download_dir=str(tmp_path / "dl")) as client:
-            r = client.post("/api/downloads", json={"ids": ["nope"]}).json()
+            r = client.post("/api/downloads", json={"ids": ["nope"], "folder": ""}).json()
             assert r["ok"] is False and "nope" in r["errors"]
 
     def test_unknown_job_is_404(self, data_dir, tmp_path):

@@ -1,5 +1,5 @@
-// Direct download: pick a folder under DEBRID_HUB_DOWNLOAD_DIR, then
-// "Download here" queues server-side downloads into it.
+// Direct download: pick a folder in the app (no env var needed), saved
+// server-side, then "Download here" queues server-side downloads into it.
 const fs = require('fs');
 const path = require('path');
 const { loadPage, waitFor, Suite } = require('./_harness.cjs');
@@ -14,6 +14,8 @@ async function run() {
   const created = [];
   const downloadCalls = [];
   let jobs = [];
+  let saved = null;           // server-side saved folder; null = never chosen
+  const persistent = { Movies: true, 'Movies/Nouveau': true, Series: false };
 
   function fakeFetch(reqPath, opts = {}) {
     let body = {};
@@ -21,7 +23,12 @@ async function run() {
     if (url.pathname === '/api/providers') body = { auth_required: false, providers: [{ name: 'mock', healthy: true, capabilities: [] }] };
     else if (url.pathname === '/api/links') body = data;
     else if (url.pathname === '/api/watchfolder') body = { enabled: false, cleanup_minutes: 0 };
-    else if (url.pathname === '/api/download-folders' && opts.method === 'POST') {
+    else if (url.pathname === '/api/download-folder' && opts.method === 'PUT') {
+      saved = JSON.parse(opts.body).folder;
+      body = { ok: true, locked: false, folder: saved, persistent: persistent[saved] ?? null };
+    } else if (url.pathname === '/api/download-folder') {
+      body = { enabled: true, locked: false, folder: saved, persistent: saved === null ? null : (persistent[saved] ?? null) };
+    } else if (url.pathname === '/api/download-folders' && opts.method === 'POST') {
       const req = JSON.parse(opts.body);
       const full = req.path ? req.path + '/' + req.name : req.name;
       tree[req.path].push(req.name); tree[full] = [];
@@ -31,7 +38,7 @@ async function run() {
       const p = url.searchParams.get('path') || '';
       if (!(p in tree)) return Promise.resolve({ ok: false, status: 400, json: () => Promise.resolve({}) });
       const parent = p ? (p.includes('/') ? p.slice(0, p.lastIndexOf('/')) : '') : null;
-      body = { enabled: true, path: p, parent, folders: tree[p] };
+      body = { enabled: true, locked: false, path: p, parent, folders: tree[p], persistent: persistent[p] ?? null };
     } else if (url.pathname === '/api/downloads' && opts.method === 'POST') {
       const req = JSON.parse(opts.body);
       downloadCalls.push(req);
@@ -51,11 +58,34 @@ async function run() {
   await waitFor(() => !q('#dlStart').hidden);
   suite.assert('Download here + folder buttons shown when a download dir is configured', !q('#dlStart').hidden && !q('#dlFolderBtn').hidden);
   suite.assert('Downloads header button shown', !q('#downloadsBtn').hidden);
-  suite.assert('defaults to the root folder', q('#dlFolderLabel').textContent === '/');
+  suite.assert('no folder chosen yet -> tray asks to choose one', q('#dlFolderLabel').textContent.includes('Choose a folder'));
+
+  // Download with no folder chosen: opens the picker instead of downloading.
+  const first = q('.row .rsel');
+  first.checked = true;
+  first.dispatchEvent(new window.Event('change', { bubbles: true }));
+  await waitFor(() => q('#tray').classList.contains('show'));
+  q('#dlStart').click();
+  await waitFor(() => !q('#folderModal').hidden);
+  suite.assert('Download here without a folder opens the picker, no download yet', downloadCalls.length === 0);
+  suite.assert('free mode: root crumb is the server filesystem', q('#fpCrumbs').textContent.includes('Server'));
+  [...document.querySelectorAll('#fpList .fp-item')].find(b => b.dataset.path === 'Series').click();
+  await waitFor(() => !q('#fpWarn').hidden);
+  suite.assert('picker warns when the folder is not on a mounted volume', q('#fpWarn').textContent.includes('lost when the container is recreated'));
+  q('#folderUse').click();
+  await waitFor(() => downloadCalls.length === 1);
+  suite.assert('choosing a folder then runs the pending download into it', downloadCalls[0].folder === 'Series');
+  suite.assert('folder saved server-side', saved === 'Series');
+  suite.assert('tray flags the unmounted folder', q('#dlFolderBtn').classList.contains('warn'));
+  first.checked = false;
+  first.dispatchEvent(new window.Event('change', { bubbles: true }));
 
   // Open the picker, navigate into Movies, create a subfolder, use it.
   q('#dlFolderBtn').click();
   await waitFor(() => !q('#folderModal').hidden);
+  suite.assert('picker reopens on the saved folder', q('#fpCrumbs').textContent.includes('Series'));
+  q('#fpCrumbs button[data-path=""]').click();
+  await waitFor(() => q('#fpList .fp-item[data-path="Movies"]'));
   suite.assert('picker lists root subfolders', [...document.querySelectorAll('#fpList .fp-item .nm')].map(e => e.textContent).join(',') === 'Movies,Series');
   [...document.querySelectorAll('#fpList .fp-item')].find(b => b.dataset.path === 'Movies').click();
   await waitFor(() => q('#fpList .fp-item[data-path="Movies/2026"]'));
@@ -66,9 +96,11 @@ async function run() {
   suite.assert('create folder posts relative to the current folder', created[0] === 'Movies/Nouveau');
   await waitFor(() => q('#fpCrumbs').textContent.includes('Nouveau'));
   q('#folderUse').click();
+  await waitFor(() => q('#folderModal').hidden);
   suite.assert('picker closes on use', q('#folderModal').hidden);
   suite.assert('tray shows the chosen folder', q('#dlFolderLabel').textContent === '/Movies/Nouveau');
-  suite.assert('chosen folder is remembered', window.localStorage.getItem('debridhub_dl_folder') === 'Movies/Nouveau');
+  suite.assert('chosen folder is saved server-side', saved === 'Movies/Nouveau');
+  suite.assert('mounted folder clears the warning', !q('#dlFolderBtn').classList.contains('warn'));
 
   // Select a row and download it.
   const cbox = q('.row .rsel');
@@ -76,8 +108,8 @@ async function run() {
   cbox.dispatchEvent(new window.Event('change', { bubbles: true }));
   await waitFor(() => q('#tray').classList.contains('show'));
   q('#dlStart').click();
-  await waitFor(() => downloadCalls.length === 1);
-  suite.assert('Download here posts the selection + folder', downloadCalls[0].folder === 'Movies/Nouveau' && downloadCalls[0].ids.length === 1);
+  await waitFor(() => downloadCalls.length === 2);
+  suite.assert('Download here posts the selection + folder', downloadCalls[1].folder === 'Movies/Nouveau' && downloadCalls[1].ids.length === 1);
   await waitFor(() => !q('#dlCount').hidden);
   suite.assert('header badge counts active downloads', q('#dlCount').textContent === '1');
 

@@ -585,10 +585,107 @@
         }
       }
     },
+    "/api/download-folder": {
+      "get": {
+        "summary": "Get Download Folder",
+        "description": "The current destination folder (`null` if none chosen yet), whether\nit's locked under DEBRID_HUB_DOWNLOAD_DIR, and -- inside a container --\nwhether it's on a mounted volume (`persistent`).",
+        "operationId": "get_download_folder_api_download_folder_get",
+        "parameters": [
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "summary": "Set Download Folder",
+        "operationId": "set_download_folder_api_download_folder_put",
+        "parameters": [
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetFolderRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/download-folders": {
       "get": {
         "summary": "Download Folders",
-        "description": "Subfolders of `path` (relative to the download root), for the picker.",
+        "description": "Subfolders of `path` (relative to the browse root), for the picker.",
         "operationId": "download_folders_api_download_folders_get",
         "parameters": [
           {
@@ -1814,10 +1911,16 @@
             "description": "A single link id (shorthand for ids=[id])."
           },
           "folder": {
-            "type": "string",
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Folder",
-            "description": "Destination, relative to the download root ('' = the root).",
-            "default": ""
+            "description": "Destination, relative to the browse root ('' = the root). Omit to use the folder saved via PUT /api/download-folder."
           }
         },
         "type": "object",
@@ -1922,6 +2025,21 @@
         "type": "object",
         "title": "ResolveRequest",
         "description": "Link ids to turn into direct download URLs."
+      },
+      "SetFolderRequest": {
+        "properties": {
+          "folder": {
+            "type": "string",
+            "title": "Folder",
+            "description": "Folder path relative to the browse root ('' = the root)."
+          }
+        },
+        "type": "object",
+        "required": [
+          "folder"
+        ],
+        "title": "SetFolderRequest",
+        "description": "The destination folder for direct downloads, relative to the browse root."
       },
       "TriggerRequest": {
         "properties": {

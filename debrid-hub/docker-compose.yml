@@ -45,7 +45,9 @@ services:
       # Optional: JD2 watch-folder drop, instead of clipboard -- point
       # JDownloader2's FolderWatch extension at the same host path.
       # - /path/on/host/jd2-watch:/watch
-      # Optional: direct server-side downloads ("Download here" in the tray).
+      # Direct server-side downloads ("Download here" in the tray): mount the
+      # folder you want files in, then pick it in the app. Anything not on a
+      # mounted volume is lost when the container is recreated.
       # - /path/on/host/downloads:/downloads
     environment:
       # One env var per provider -- see note above on cleartext vs. encrypted.
@@ -64,8 +66,8 @@ services:
       # the volume above) -- unset keeps the tray's clipboard-based flow.
       # DEBRID_HUB_WATCH_DIR: "/watch"
       # DEBRID_HUB_WATCH_CLEANUP_MINUTES: "60"
-      # Optional: root folder for direct downloads (see the volume above);
-      # the UI lets you pick/create subfolders inside it.
+      # Optional: lock the app's folder picker inside this folder (unset: the
+      # folder is chosen anywhere in the container, from the UI).
       # DEBRID_HUB_DOWNLOAD_DIR: "/downloads"
       # DEBRID_HUB_DOWNLOAD_CONCURRENCY: "2"
       # DEBRID_HUB_MOCK: "1"   # demo data, no keys needed

@@ -15,7 +15,7 @@ One place to see every link across your debrid accounts — **Real-Debrid, AllDe
 - **Manage downloads in place**: delete a single file, a whole season, or an entire series — or multi-select and delete in bulk — straight from the UI/CLI/API. Deletions hit each provider's own API.
 - Resolves the actual direct download URL on demand (links are metered/locked on some services, so this happens when you copy, not when you browse).
 - **JD2 tray**: tick several links, hit *Copy for JD2*, and every direct URL lands on your clipboard newline-separated. JDownloader2 monitors the clipboard by default, so it auto-catches them into the LinkGrabber — or just paste.
-- **Direct download to a folder**: set `DEBRID_HUB_DOWNLOAD_DIR` to a mounted folder, pick a (sub)folder from the tray, and **Download here** makes the server download the files straight into it — no JD2 needed, with a live progress panel. See [Direct download to a folder](#direct-download-to-a-folder-no-jd2).
+- **Direct download to a folder**: pick a folder on the server right from the tray, and **Download here** makes the server download the files straight into it — no JD2, no config needed, with a live progress panel. See [Direct download to a folder](#direct-download-to-a-folder-no-jd2).
 - **JD2 watch folder (alongside the clipboard, not instead of it)**: set `DEBRID_HUB_WATCH_DIR` to a folder mounted into the container and a second tray button, **Start Download**, appears next to Copy for JD2 — it writes a `.crawljob` file (JDownloader2's native link-container format, named after what you're downloading + a timestamp) straight into that folder, for JDownloader2's own **FolderWatch** extension to pick up. Optionally set `DEBRID_HUB_WATCH_CLEANUP_MINUTES` to auto-purge files from that folder once they're older than N minutes. See [JD2: clipboard or watch folder](#jd2-clipboard-or-watch-folder) below.
 - **Debug mode**: `?debug=true` on `/api/links`, `debrid-hub list --debug`, or the **🐛 Debug** button in the UI show the exact outbound request/response for every provider call that last listing made (secrets redacted) — for when a provider changes their API out from under you.
 - **Discover**: a separate tab that browses/searches content through **Stremio-protocol addons** you configure — metadata (posters, cast, descriptions) and, for debrid-integrated addons, sources you can push straight into a debrid account with one click. No Stremio app needed. See [Discover](#discover-content-via-stremio-addons) below.
@@ -158,34 +158,46 @@ This only prunes by file age; JD2's own FolderWatch settings control whether
 
 ## Direct download to a folder (no JD2)
 
-Want the files themselves, without JDownloader2 at all? Mount a folder into
-the container and point `DEBRID_HUB_DOWNLOAD_DIR` at it:
+Want the files themselves, without JDownloader2 at all? Nothing to configure:
+select links, then in the tray:
 
-```yaml
-volumes:
-  - /path/on/host/downloads:/downloads
-environment:
-  DEBRID_HUB_DOWNLOAD_DIR: "/downloads"
-  DEBRID_HUB_DOWNLOAD_CONCURRENCY: "2"   # optional, parallel downloads (default 2)
-```
-
-The tray then gets two more buttons:
-
-- **📁 /folder** — opens a folder picker rooted at `DEBRID_HUB_DOWNLOAD_DIR`:
-  browse into subfolders, create new ones, then **Use this folder**. The
-  choice is remembered in the browser.
+- **📁 folder** — opens a folder picker on the **server** (the machine
+  running Debrid Hub): browse, create folders, then **Use this folder**. The
+  choice is saved server-side (in the data dir), so every browser uses it.
 - **Download here** — resolves the selected links and has *the server* stream
-  each file straight into that folder, under its real filename.
+  each file straight into that folder, under its real filename. If no folder
+  was chosen yet, the picker opens first and the download starts right after.
 
-A **⬇ Downloads** button appears in the header (with a badge while anything
-is running) showing each download's progress, speed and status, with Cancel /
+A **⬇ Downloads** button in the header (with a badge while anything is
+running) shows each download's progress, speed and status, with Cancel /
 Remove. Downloads run server-side, so they keep going if you close the page.
 Files are written as `<name>.part` and renamed only once complete; an
 existing file is never overwritten (`name (1).ext` instead); a cancelled or
-failed download leaves nothing behind. Every folder path the API accepts is
-relative to `DEBRID_HUB_DOWNLOAD_DIR` and can't escape it (`..` and symlinks
-pointing outside are rejected). The job list lives in memory — it's reset on
-restart, the files are not.
+failed download leaves nothing behind. The job list lives in memory — it's
+reset on restart, the files are not.
+
+**In Docker, mount the folder you want the files in**, otherwise they land
+inside the container and are lost the next time it's recreated (e.g. on
+`docker compose pull && up -d`). The picker warns (⚠) when the selected
+folder isn't on a mounted volume:
+
+```yaml
+volumes:
+  - /path/on/host/downloads:/downloads   # then pick /downloads in the app
+```
+
+Optional settings:
+
+```yaml
+environment:
+  DEBRID_HUB_DOWNLOAD_DIR: "/downloads"     # lock the picker to this folder (can't browse outside it)
+  DEBRID_HUB_DOWNLOAD_CONCURRENCY: "2"      # parallel downloads (default 2)
+```
+
+Without `DEBRID_HUB_DOWNLOAD_DIR`, the picker can browse and write anywhere
+the server process can — set `DEBRID_HUB_API_KEY` if the UI is reachable by
+anyone but you. With it, every path is confined to that folder (`..` and
+symlinks pointing outside are rejected).
 
 ## CLI
 
@@ -226,10 +238,11 @@ Base URL `http://host:8080`. If `DEBRID_HUB_API_KEY` is set, send `Authorization
 | POST | `/api/delete` | body `{"ids":["…"]}` (or `{"id":"…"}`) → delete from provider; per-id `{"ok":true}`/`{"error":…}` |
 | GET | `/api/watchfolder` | whether a JD2 watch folder is configured + its cleanup interval |
 | POST | `/api/watchfolder/drop` | body `{"ids":["…"], "name":"…"}` → resolve and write a `.crawljob` file into the watch folder |
-| GET | `/api/download-folders?path=…` | subfolders of `path` (relative to `DEBRID_HUB_DOWNLOAD_DIR`) + whether direct download is enabled |
+| GET / PUT | `/api/download-folder` | the saved destination folder for direct downloads (+ whether it's on a mounted volume) / set it |
+| GET | `/api/download-folders?path=…` | subfolders of `path` (relative to `/`, or to `DEBRID_HUB_DOWNLOAD_DIR` when set), for the folder picker |
 | POST | `/api/download-folders` | body `{"path":"Movies","name":"2026"}` → create a folder |
 | GET | `/api/downloads` | server-side download jobs with progress |
-| POST | `/api/downloads` | body `{"ids":["…"], "folder":"Movies"}` → resolve and download into that folder |
+| POST | `/api/downloads` | body `{"ids":["…"]}` (optional `"folder"`, else the saved one) → resolve and download server-side |
 | POST | `/api/downloads/{id}/cancel` | cancel a running download (its partial file is deleted) |
 | DELETE | `/api/downloads/{id}` | forget a finished job (the file is kept) · `POST /api/downloads/clear` forgets all finished |
 | GET / POST / DELETE | `/api/addons` | list / add / remove content-discovery addons (encrypted, URL never returned) |

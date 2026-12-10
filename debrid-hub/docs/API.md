@@ -195,19 +195,34 @@ file with whatever resolved.
 
 ## Direct download (server-side, no JD2)
 
-Enabled by `DEBRID_HUB_DOWNLOAD_DIR`. The server resolves each link and
-streams the file into a folder under that root itself. Every `path`/`folder`
-below is **relative to the root** (`""` = the root, `/`-separated); anything
-resolving outside it (`..`, symlinks) is a `400`. Files are written to
-`<name>.part` and renamed when complete; existing files are never
-overwritten (`name (1).ext`). Jobs are kept in memory only.
+The server resolves each link and streams the file into a folder itself.
+Every `path`/`folder` below is **relative to the browse root** (`""` = the
+root, `/`-separated): the filesystem root `/` by default, or
+`DEBRID_HUB_DOWNLOAD_DIR` when set — then everything is confined to it
+(`..`, symlinks out → `400`). Files are written to `<name>.part` and renamed
+when complete; existing files are never overwritten (`name (1).ext`). Jobs
+are kept in memory only.
+
+`persistent` (below) is, inside a container, whether that folder is on a
+mounted volume (`false` = in the container's own layer, lost when it's
+recreated); `null` outside a container.
+
+### `GET /api/download-folder` · `PUT /api/download-folder`
+The destination saved from the UI (in the data dir), used when
+`POST /api/downloads` has no `folder`.
+```json
+{ "enabled": true, "locked": false, "folder": "downloads/movies", "persistent": true }
+```
+`folder` is `null` until one is chosen (or `""` = the root when `locked`).
+`PUT` body (`SetFolderRequest`): `{ "folder": "downloads/movies" }` → same
+shape plus `"ok": true`; `400` if it doesn't exist or is outside the root.
 
 ### `GET /api/download-folders?path=<rel>`
 ```json
-{ "enabled": true, "path": "Movies", "parent": "", "folders": ["2025", "2026"] }
+{ "enabled": true, "locked": false, "path": "downloads", "parent": "", "folders": ["movies", "series"], "persistent": true }
 ```
-`parent` is `null` at the root. Hidden folders are omitted. When no download
-dir is configured: `{ "enabled": false, "path": "", "parent": null, "folders": [] }`.
+`parent` is `null` at the root. Hidden folders are omitted. `400` if the
+folder doesn't exist, can't be read, or is outside the root.
 
 ### `POST /api/download-folders`
 Request (`CreateFolderRequest`): `{ "path": "Movies", "name": "2026" }` →
@@ -216,8 +231,9 @@ no leading dot); creating an existing folder is not an error.
 
 ### `POST /api/downloads`
 Request (`DownloadRequest`): `{ "ids": ["<id>", …], "folder": "Movies/2026" }`
-(or `{ "id": "<id>" }`). `400` if no download dir is configured or the folder
-is invalid.
+(or `{ "id": "<id>" }`). `folder` is optional — omitted, the saved folder is
+used; `400` "Choose a download folder first." if there is none. A missing
+folder is created.
 ```json
 { "ok": true, "queued": 1, "jobs": [ <job> ], "errors": null }
 ```

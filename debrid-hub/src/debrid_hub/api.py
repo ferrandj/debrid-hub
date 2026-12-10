@@ -10,7 +10,17 @@ from pydantic import BaseModel, Field
 
 from . import addons as addons_client
 from . import watchfolder
-from .downloader import DownloadManager, FolderError, list_folders, make_folder, safe_subpath
+from .downloader import (
+    DownloadManager,
+    FolderError,
+    is_persistent,
+    list_folders,
+    load_saved_folder,
+    make_folder,
+    rel_of,
+    safe_subpath,
+    save_folder,
+)
 from .aggregator import Aggregator, filter_sort
 from .config import Settings, get_settings
 from .discover import DiscoverHub
@@ -50,7 +60,16 @@ class DownloadRequest(BaseModel):
 
     ids: list[str] | None = Field(default=None, description="Opaque link ids to download.")
     id: str | None = Field(default=None, description="A single link id (shorthand for ids=[id]).")
-    folder: str = Field(default="", description="Destination, relative to the download root ('' = the root).")
+    folder: str | None = Field(
+        default=None,
+        description="Destination, relative to the browse root ('' = the root). Omit to use the folder saved via PUT /api/download-folder.",
+    )
+
+
+class SetFolderRequest(BaseModel):
+    """The destination folder for direct downloads, relative to the browse root."""
+
+    folder: str = Field(description="Folder path relative to the browse root ('' = the root).")
 
 
 class CreateFolderRequest(BaseModel):
@@ -99,7 +118,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     agg = Aggregator(settings)
     discover = DiscoverHub(settings)
     cleaner = watchfolder.WatchFolderCleaner(settings)
-    downloads = DownloadManager(settings.download_dir, settings.download_concurrency)
+    # DEBRID_HUB_DOWNLOAD_DIR, when set, locks direct downloads inside it.
+    # Unset, the folder is picked in the UI from anywhere on the server.
+    browse_root = settings.download_dir or "/"
+    locked = bool(settings.download_dir)
+    downloads = DownloadManager(browse_root, settings.download_concurrency)
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI):
@@ -278,34 +301,65 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             raise HTTPException(status_code=500, detail=f"{type(exc).__name__}: {exc}")
         return {"ok": True, "written": len(urls), "file": path.name, "errors": errors or None}
 
-    # -- Direct downloads: the server fetches files into a mounted folder ---
-    # No JDownloader2 involved: pick a folder under DEBRID_HUB_DOWNLOAD_DIR
-    # and Debrid Hub streams each resolved URL into it itself. Every folder
-    # path is relative to that root and can't escape it. See downloader.py.
+    # -- Direct downloads: the server fetches files into a folder itself ---
+    # No JDownloader2 involved. The destination is picked in the UI and saved
+    # in the data dir. Paths in this API are relative to the browse root:
+    # DEBRID_HUB_DOWNLOAD_DIR if set (and confined to it), else the server's
+    # filesystem root. See downloader.py.
 
-    def _require_downloads() -> None:
-        if not downloads.enabled:
-            raise HTTPException(status_code=400, detail="No download folder configured (set DEBRID_HUB_DOWNLOAD_DIR).")
+    def _current_folder() -> str | None:
+        saved = load_saved_folder(settings.data_dir)
+        if saved is not None:
+            try:
+                target = safe_subpath(browse_root, saved)
+                if target.is_dir():
+                    return saved
+            except FolderError:
+                pass
+        return "" if locked else None
+
+    @app.get("/api/download-folder", dependencies=[Depends(auth)])
+    async def get_download_folder():
+        """The current destination folder (`null` if none chosen yet), whether
+        it's locked under DEBRID_HUB_DOWNLOAD_DIR, and -- inside a container --
+        whether it's on a mounted volume (`persistent`)."""
+        folder = _current_folder()
+        persistent = is_persistent(safe_subpath(browse_root, folder)) if folder is not None else None
+        return {"enabled": True, "locked": locked, "folder": folder, "persistent": persistent}
+
+    @app.put("/api/download-folder", dependencies=[Depends(auth)])
+    async def set_download_folder(body: SetFolderRequest):
+        try:
+            target = safe_subpath(browse_root, body.folder)
+        except FolderError as exc:
+            raise HTTPException(status_code=400, detail=str(exc))
+        if not target.is_dir():
+            raise HTTPException(status_code=400, detail="Folder does not exist.")
+        folder = rel_of(browse_root, target)
+        try:
+            save_folder(settings.data_dir, folder)
+        except OSError as exc:
+            raise HTTPException(status_code=500, detail=f"{type(exc).__name__}: {exc}")
+        return {"ok": True, "locked": locked, "folder": folder, "persistent": is_persistent(target)}
 
     @app.get("/api/download-folders", dependencies=[Depends(auth)])
     async def download_folders(path: str = ""):
-        """Subfolders of `path` (relative to the download root), for the picker."""
-        if not downloads.enabled:
-            return {"enabled": False, "path": "", "parent": None, "folders": []}
+        """Subfolders of `path` (relative to the browse root), for the picker."""
         try:
-            return {"enabled": True, **list_folders(settings.download_dir, path)}
-        except FolderError as exc:
-            raise HTTPException(status_code=400, detail=str(exc))
-
-    @app.post("/api/download-folders", dependencies=[Depends(auth)])
-    async def create_download_folder(body: CreateFolderRequest):
-        _require_downloads()
-        try:
-            return {"ok": True, "path": make_folder(settings.download_dir, body.path, body.name)}
+            return {"enabled": True, "locked": locked, **list_folders(browse_root, path)}
         except FolderError as exc:
             raise HTTPException(status_code=400, detail=str(exc))
         except OSError as exc:
-            raise HTTPException(status_code=500, detail=f"{type(exc).__name__}: {exc}")
+            raise HTTPException(status_code=400, detail=f"Can't read this folder: {exc.strerror or exc}")
+
+    @app.post("/api/download-folders", dependencies=[Depends(auth)])
+    async def create_download_folder(body: CreateFolderRequest):
+        try:
+            return {"ok": True, "path": make_folder(browse_root, body.path, body.name)}
+        except FolderError as exc:
+            raise HTTPException(status_code=400, detail=str(exc))
+        except OSError as exc:
+            raise HTTPException(status_code=400, detail=f"Can't create folder: {exc.strerror or exc}")
 
     @app.get("/api/downloads", dependencies=[Depends(auth)])
     async def list_downloads():
@@ -315,14 +369,20 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     async def start_downloads(body: DownloadRequest):
         """Resolve each id and queue a server-side download into `folder`.
         Per-id failures (resolve errors) are reported in `errors`."""
-        _require_downloads()
         ids = body.ids or ([body.id] if body.id else None)
         if not ids:
             raise HTTPException(status_code=400, detail="Provide 'id' or 'ids'.")
+        folder = body.folder if body.folder is not None else _current_folder()
+        if folder is None:
+            raise HTTPException(status_code=400, detail="Choose a download folder first.")
         try:
-            safe_subpath(settings.download_dir, body.folder)
+            target = safe_subpath(browse_root, folder)
         except FolderError as exc:
             raise HTTPException(status_code=400, detail=str(exc))
+        try:
+            target.mkdir(parents=True, exist_ok=True)
+        except OSError as exc:
+            raise HTTPException(status_code=400, detail=f"Can't use this folder: {exc.strerror or exc}")
         try:
             names = {l.id: l.name for l in await agg.list_links()}
         except Exception:  # noqa: BLE001 -- names are only a nicety
@@ -332,7 +392,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         for link_id in ids:
             try:
                 url = await agg.resolve(link_id)
-                jobs.append(downloads.enqueue(url, body.folder, names.get(link_id)).to_dict())
+                jobs.append(downloads.enqueue(url, folder, names.get(link_id)).to_dict())
             except Exception as exc:  # noqa: BLE001
                 errors[link_id] = f"{type(exc).__name__}: {exc}"
         return {"ok": bool(jobs), "queued": len(jobs), "jobs": jobs, "errors": errors or None}
