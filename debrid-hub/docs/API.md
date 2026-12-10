@@ -252,9 +252,10 @@ folder is created.
 URL is never returned.
 
 ### `POST /api/downloads/{id}/cancel` · `DELETE /api/downloads/{id}` · `POST /api/downloads/clear`
-Cancel a queued/running job (partial file deleted) · forget a finished job
-(`409` while still running) · forget all finished jobs. Files on disk are
-never deleted by forgetting a job.
+Cancel a queued/running job (its partial `.part` file is deleted) · forget a
+finished job (`409` while still running) — add `?delete_file=true` to also
+delete the file it downloaded (only that file) → `{ "ok": true,
+"file_deleted": true }` · forget all finished jobs (files kept).
 
 ### `GET /health`
 Liveness. `{ "status": "ok", "providers": ["torbox","mock"] }`

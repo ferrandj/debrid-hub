@@ -278,9 +278,29 @@ class TestDownloadApi:
             assert jobs[0]["folder"] == "Movies"
             assert (root / "Movies" / jobs[0]["name"]).read_bytes() == PAYLOAD
             assert jobs[0]["name"] == safe_filename(link["name"])
-            assert client.delete(f"/api/downloads/{job_id}").json() == {"ok": True}
+            assert client.delete(f"/api/downloads/{job_id}").json() == {"ok": True, "file_deleted": False}
             assert client.get("/api/downloads").json()["jobs"] == []
             assert (root / "Movies" / jobs[0]["name"]).exists()
+
+    def test_delete_file_with_finished_job(self, data_dir, tmp_path):
+        root = tmp_path / "dl"
+        with app_client(data_dir=data_dir, enable_mock=True, download_dir=str(root)) as client:
+            client.app.state.downloads._client = httpx.AsyncClient(transport=_transport())
+            (root / "Movies").mkdir(parents=True)
+            (root / "Movies" / "keep.txt").write_text("other file")
+            link = client.get("/api/links").json()["links"][0]
+            job_id = client.post("/api/downloads", json={"id": link["id"], "folder": "Movies"}).json()["jobs"][0]["id"]
+            for _ in range(200):
+                job = client.get("/api/downloads").json()["jobs"][0]
+                if job["status"] == "done":
+                    break
+                time.sleep(0.01)
+            assert (root / "Movies" / job["name"]).exists()
+            r = client.delete(f"/api/downloads/{job_id}", params={"delete_file": "true"}).json()
+            assert r == {"ok": True, "file_deleted": True}
+            assert not (root / "Movies" / job["name"]).exists()
+            assert (root / "Movies" / "keep.txt").exists()  # nothing else touched
+            assert client.get("/api/downloads").json()["jobs"] == []
 
     def test_download_rejects_folder_escape(self, data_dir, tmp_path):
         with app_client(data_dir=data_dir, enable_mock=True, download_dir=str(tmp_path / "dl")) as client:

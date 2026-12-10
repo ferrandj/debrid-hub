@@ -285,6 +285,7 @@
   .dl-job .x{background:none;border:1px solid var(--line);color:var(--muted);border-radius:6px;cursor:pointer;
     height:26px;padding:0 9px;font-size:11px;flex:none}
   .dl-job .x:hover{color:var(--danger);border-color:var(--danger-dim)}
+  .dl-job .x+.x{margin-left:-4px}
   .bar{height:5px;border-radius:3px;background:var(--panel2);overflow:hidden;margin-top:8px}
   .bar i{display:block;height:100%;background:var(--accent);transition:width .4s ease}
   .bar.indet i{width:30%!important;animation:dhbar 1.2s ease-in-out infinite}
@@ -667,6 +668,10 @@ const I18N = {
     downloads_title: 'Downloads', downloads_note: 'Downloads run on the server and keep going if you close this page. Removing an entry from the list keeps the file.',
     downloads_empty: 'No downloads yet. Select files, choose a folder, then hit <b>Download here</b>.',
     btn_clear_finished: 'Clear finished', btn_cancel_dl: 'Cancel', btn_remove_dl: 'Remove',
+    btn_delete_file: 'Delete file', title_delete_file: 'Delete the downloaded file from disk',
+    title_cancel_dl: 'Stop the download and delete the partial file', title_remove_dl: 'Remove from the list (keeps the file)',
+    confirm_delete_file: 'Delete "{name}" from {folder}?\n\nThe file is permanently removed from the disk.',
+    toast_file_deleted: 'Deleted: {name}',
     dl_queued: 'queued', dl_downloading: 'downloading', dl_done: 'done', dl_error: 'error', dl_cancelled: 'cancelled',
     toast_sent_to_folder: 'Sent {n} {link} to watch folder ({file}){fails}',
     toast_send_failed: 'Send failed: {msg}',
@@ -761,6 +766,10 @@ const I18N = {
     downloads_title: 'Téléchargements', downloads_note: 'Les téléchargements tournent sur le serveur et continuent si vous fermez cette page. Retirer une entrée de la liste conserve le fichier.',
     downloads_empty: 'Aucun téléchargement. Sélectionnez des fichiers, choisissez un dossier, puis cliquez sur <b>Télécharger ici</b>.',
     btn_clear_finished: 'Vider les terminés', btn_cancel_dl: 'Annuler', btn_remove_dl: 'Retirer',
+    btn_delete_file: 'Supprimer le fichier', title_delete_file: 'Supprimer le fichier téléchargé du disque',
+    title_cancel_dl: 'Arrêter le téléchargement et supprimer le fichier partiel', title_remove_dl: 'Retirer de la liste (conserve le fichier)',
+    confirm_delete_file: 'Supprimer « {name} » de {folder} ?\n\nLe fichier est définitivement effacé du disque.',
+    toast_file_deleted: 'Supprimé : {name}',
     dl_queued: 'en attente', dl_downloading: 'en cours', dl_done: 'terminé', dl_error: 'erreur', dl_cancelled: 'annulé',
     toast_sent_to_folder: '{n} {link} envoyé(s) vers le dossier surveillé ({file}){fails}',
     toast_send_failed: 'Échec de l\'envoi : {msg}',
@@ -1466,8 +1475,10 @@ function renderDownloads(){
     const indet = j.status==='downloading' && !j.size;
     const prog = j.size ? `${human(j.downloaded)} / ${human(j.size)} · ${pct.toFixed(0)}%` : (j.downloaded?human(j.downloaded):'');
     const act = ACTIVE_DL.has(j.status)
-      ? `<button class="x" data-cancel="${esc(j.id)}">${esc(t('btn_cancel_dl'))}</button>`
-      : `<button class="x" data-remove="${esc(j.id)}">${esc(t('btn_remove_dl'))}</button>`;
+      ? `<button class="x" data-cancel="${esc(j.id)}" title="${esc(t('title_cancel_dl'))}">${esc(t('btn_cancel_dl'))}</button>`
+      : (j.status==='done'
+          ? `<button class="x" data-delfile="${esc(j.id)}" title="${esc(t('title_delete_file'))}">🗑 ${esc(t('btn_delete_file'))}</button>` : '')
+        + `<button class="x" data-remove="${esc(j.id)}" title="${esc(t('title_remove_dl'))}">${esc(t('btn_remove_dl'))}</button>`;
     return `<div class="dl-job">
       <div class="top"><span class="st ${esc(j.status)}">${esc(t('dl_'+j.status))}</span>
         <span class="nm" title="${esc(j.name)}">${esc(j.name||'…')}</span>${act}</div>
@@ -1479,9 +1490,15 @@ function renderDownloads(){
   }).join('');
 }
 $('#dlList').onclick=async e=>{
-  const c=e.target.closest('[data-cancel]'), r=e.target.closest('[data-remove]');
+  const c=e.target.closest('[data-cancel]'), r=e.target.closest('[data-remove]'), f=e.target.closest('[data-delfile]');
   try{
     if(c) await api('/api/downloads/'+encodeURIComponent(c.dataset.cancel)+'/cancel',{method:'POST'});
+    else if(f){
+      const job=DL.jobs.find(j=>j.id===f.dataset.delfile)||{};
+      if(!confirm(t('confirm_delete_file',{name:job.name||'', folder:folderLabel(job.folder)}))) return;
+      await api('/api/downloads/'+encodeURIComponent(f.dataset.delfile)+'?delete_file=true',{method:'DELETE'});
+      toast(t('toast_file_deleted',{name:job.name||''}));
+    }
     else if(r) await api('/api/downloads/'+encodeURIComponent(r.dataset.remove),{method:'DELETE'});
     else return;
   }catch(err){ if(err.message!=='unauthorized') toast(t('toast_failed',{msg:err.message}),true); }

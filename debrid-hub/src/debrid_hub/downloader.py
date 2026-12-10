@@ -199,6 +199,7 @@ class Job:
     created: float = field(default_factory=time.time)
     finished: float | None = None
     task: asyncio.Task | None = field(default=None, repr=False)
+    path: Path | None = field(default=None, repr=False)   # the completed file, once written
 
     def to_dict(self) -> dict:
         # Never return `url`: it's a live, often account-bound, direct link.
@@ -263,10 +264,15 @@ class DownloadManager:
                 await job.task
         return True
 
-    def remove(self, job_id: str) -> bool:
+    def remove(self, job_id: str, delete_file: bool = False) -> bool:
+        """Forget a finished job. With `delete_file`, also delete the file it
+        downloaded (only that exact file -- never anything else)."""
         job = self._jobs.get(job_id)
         if job is None or job.status in ACTIVE_STATES:
             return False
+        if delete_file and job.path is not None:
+            with contextlib.suppress(FileNotFoundError):
+                job.path.unlink()
         del self._jobs[job_id]
         return True
 
@@ -301,6 +307,7 @@ class DownloadManager:
                                 job.speed = inst if not job.speed else job.speed * 0.6 + inst * 0.4
                                 last_t, last_n = now, job.downloaded
                     part.replace(final)
+                    job.path = final
                     part = None
                     job.status = "done"
                     job.speed = 0.0

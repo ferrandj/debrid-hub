@@ -404,14 +404,20 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         return {"ok": True, "job": downloads.get(job_id).to_dict()}
 
     @app.delete("/api/downloads/{job_id}", dependencies=[Depends(auth)])
-    async def remove_download(job_id: str):
-        """Forget a finished/failed/cancelled job (the file on disk is kept)."""
+    async def remove_download(job_id: str, delete_file: bool = False):
+        """Forget a finished/failed/cancelled job. The file on disk is kept,
+        unless `delete_file=true` (then the downloaded file is deleted too).
+        Cancelling a running download always deletes its partial file."""
         job = downloads.get(job_id)
         if job is None:
             raise HTTPException(status_code=404, detail="Unknown download.")
-        if not downloads.remove(job_id):
+        try:
+            removed = downloads.remove(job_id, delete_file=delete_file)
+        except OSError as exc:
+            raise HTTPException(status_code=500, detail=f"Can't delete file: {exc.strerror or exc}")
+        if not removed:
             raise HTTPException(status_code=409, detail="Download still running -- cancel it first.")
-        return {"ok": True}
+        return {"ok": True, "file_deleted": bool(delete_file and job.path is not None)}
 
     @app.post("/api/downloads/clear", dependencies=[Depends(auth)])
     async def clear_downloads():

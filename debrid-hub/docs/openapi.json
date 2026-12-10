@@ -942,7 +942,7 @@
     "/api/downloads/{job_id}": {
       "delete": {
         "summary": "Remove Download",
-        "description": "Forget a finished/failed/cancelled job (the file on disk is kept).",
+        "description": "Forget a finished/failed/cancelled job. The file on disk is kept,\nunless `delete_file=true` (then the downloaded file is deleted too).\nCancelling a running download always deletes its partial file.",
         "operationId": "remove_download_api_downloads__job_id__delete",
         "parameters": [
           {
@@ -952,6 +952,16 @@
             "schema": {
               "type": "string",
               "title": "Job Id"
+            }
+          },
+          {
+            "name": "delete_file",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false,
+              "title": "Delete File"
             }
           },
           {

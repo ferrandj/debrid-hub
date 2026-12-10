@@ -169,8 +169,9 @@ select links, then in the tray:
   was chosen yet, the picker opens first and the download starts right after.
 
 A **⬇ Downloads** button in the header (with a badge while anything is
-running) shows each download's progress, speed and status, with Cancel /
-Remove. Downloads run server-side, so they keep going if you close the page.
+running) shows each download's progress, speed and status. **Cancel** stops
+a download and deletes its partial file; on a finished one, **Delete file**
+removes it from disk, **Remove** just clears it from the list. Downloads run server-side, so they keep going if you close the page.
 Files are written as `<name>.part` and renamed only once complete; an
 existing file is never overwritten (`name (1).ext` instead); a cancelled or
 failed download leaves nothing behind. The job list lives in memory — it's

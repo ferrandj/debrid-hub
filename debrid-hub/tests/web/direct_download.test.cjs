@@ -13,6 +13,7 @@ async function run() {
   const tree = { '': ['Movies', 'Series'], Movies: ['2026'], 'Movies/2026': [], Series: [] };
   const created = [];
   const downloadCalls = [];
+  const deleteCalls = [];
   let jobs = [];
   let saved = null;           // server-side saved folder; null = never chosen
   const persistent = { Movies: true, 'Movies/Nouveau': true, Series: false };
@@ -45,6 +46,10 @@ async function run() {
       jobs = req.ids.map((id, i) => ({ id: 'dl' + i, name: 'file' + i + '.mkv', folder: req.folder, status: 'downloading',
         size: 1000, downloaded: 250, speed: 100, error: null }));
       body = { ok: true, queued: jobs.length, jobs, errors: null };
+    } else if (url.pathname.startsWith('/api/downloads/') && opts.method === 'DELETE') {
+      deleteCalls.push(reqPath);
+      jobs = [];
+      body = { ok: true, file_deleted: url.searchParams.get('delete_file') === 'true' };
     } else if (url.pathname === '/api/downloads') body = { enabled: true, jobs };
     return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve(body) });
   }
@@ -117,6 +122,15 @@ async function run() {
   await waitFor(() => q('#dlList .dl-job'));
   suite.assert('downloads panel shows the job with progress', q('#dlList').textContent.includes('file0.mkv') && q('#dlList').textContent.includes('25%'));
   suite.assert('active job offers Cancel', !!q('#dlList [data-cancel="dl0"]'));
+  suite.assert('an active job has no Delete file button', !q('#dlList [data-delfile]'));
+
+  // Once finished: "Delete file" removes it from disk (after a confirm).
+  jobs = jobs.map(j => ({ ...j, status: 'done', downloaded: j.size, speed: 0 }));
+  await waitFor(() => q('#dlList [data-delfile="dl0"]'), 7000);
+  suite.assert('finished job offers Delete file + Remove', !!q('#dlList [data-remove="dl0"]'));
+  q('#dlList [data-delfile="dl0"]').click();
+  await waitFor(() => deleteCalls.length === 1);
+  suite.assert('Delete file asks the server to delete the file', deleteCalls[0].includes('delete_file=true'));
 
   q('#downloadsClose').click();
   window.close();
