@@ -27,7 +27,7 @@
 #    UI's Keys panel (or `curl -X POST localhost:8080/api/config/reload`) so
 #    the live server picks it up without a restart. This is also how you seed
 #    the store from a key generated/rotated on another machine: copy the
-#    `secrets.enc` + `secret.key` pair from that machine's data dir into this
+#    `secrets.enc` + `addons.enc` + `master.key` files from that machine's data dir into this
 #    one's volume (matching DEBRID_HUB_SECRET_KEY if you didn't use the
 #    generated key file), then Load.
 services:

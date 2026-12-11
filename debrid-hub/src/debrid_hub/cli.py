@@ -246,6 +246,47 @@ def config_remove(
     console.print(f"[yellow]removed[/] {provider}")
 
 
+@config_app.command("status")
+def config_status():
+    """Show how the store is encrypted and whether an old-format backup is still around."""
+    from . import vault
+
+    s = get_settings()
+    st = vault.status(s.data_dir, s.secret_key)
+    console.print("[cyan]encryption[/] ML-KEM-1024 + X25519 (hybrid, post-quantum) → ChaCha20-Poly1305")
+    console.print(f"[cyan]master key[/] {st['key_source']}")
+    for name, fmt in st["files"].items():
+        ok = "[green]●[/]" if fmt == "post-quantum" else "[yellow]●[/]"
+        console.print(f"{ok} {name}: {fmt}")
+    if not st["files"]:
+        console.print("[dim]no encrypted file yet[/]")
+    if st["legacy_backup"]:
+        console.print("[yellow]old-format backup kept in legacy-backup/ — run `debrid-hub config purge-legacy` once all works[/]")
+
+
+@config_app.command("migrate")
+def config_migrate():
+    """Re-encrypt a store written by an older version (done automatically at server start)."""
+    from . import vault
+
+    s = get_settings()
+    try:
+        done = vault.migrate_legacy(s.data_dir, s.secret_key)
+    except Exception as exc:  # noqa: BLE001
+        console.print(f"[red]{exc}[/]")
+        raise typer.Exit(1)
+    console.print(f"[green]migrated[/] {', '.join(done)}" if done else "[dim]nothing to migrate[/]")
+
+
+@config_app.command("purge-legacy")
+def config_purge_legacy():
+    """Delete the pre-migration backup (old AES-128 files and key)."""
+    from . import vault
+
+    removed = vault.purge_legacy(get_settings().data_dir)
+    console.print("[green]old-format backup deleted[/]" if removed else "[dim]no backup to delete[/]")
+
+
 @config_app.command("path")
 def config_path():
     """Print the directory holding the encrypted credential store."""

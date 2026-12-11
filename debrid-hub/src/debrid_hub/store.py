@@ -1,13 +1,12 @@
 from __future__ import annotations
 
-import base64
 import datetime
 import hashlib
 import json
 import os
 from pathlib import Path
 
-from cryptography.fernet import Fernet, InvalidToken
+from . import vault
 
 # Provider credentials we manage in the encrypted store. These map onto the
 # matching env-var fields on Settings (see aggregator._build / credential_status).
@@ -15,35 +14,22 @@ MANAGED: tuple[str, ...] = ("realdebrid", "alldebrid", "torbox")
 
 _SECRETS_FILE = "secrets.enc"
 _ADDONS_FILE = "addons.enc"
-_KEY_FILE = "secret.key"
 
 
-def _normalize_key(raw: str) -> bytes:
-    """Accept a real Fernet key verbatim, else derive one from a passphrase."""
-    raw_b = raw.encode()
-    try:
-        Fernet(raw_b)  # validates format + length
-        return raw_b
-    except (ValueError, TypeError):
-        digest = hashlib.sha256(raw_b).digest()
-        return base64.urlsafe_b64encode(digest)
-
-
-def _load_or_create_key(data_dir: Path, master_key: str) -> bytes:
-    """One master key for the whole encrypted store directory -- every file in
-    it (secrets.enc, addons.enc, ...) is encrypted with the same derived key,
-    so a single DEBRID_HUB_SECRET_KEY (or a single generated secret.key)
-    covers all of them."""
-    if master_key:
-        return _normalize_key(master_key)
+def _vault(data_dir: Path, master_key: str) -> vault.Vault:
+    """One master secret for the whole store directory -- every file in it (secrets.enc, addons.enc, ...) is sealed
+    with keys derived from it. Stores written by older versions (Fernet) are migrated on first use."""
     data_dir.mkdir(parents=True, exist_ok=True)
-    key_path = data_dir / _KEY_FILE
-    if key_path.exists():
-        return key_path.read_bytes().strip()
-    key = Fernet.generate_key()
-    key_path.write_bytes(key)
-    _chmod_600(key_path)
-    return key
+    vault.migrate_legacy(data_dir, master_key)
+    return vault.open_vault(data_dir, master_key)
+
+
+def _write_encrypted(path: Path, v: vault.Vault, payload: bytes) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(".tmp")
+    tmp.write_bytes(v.seal(payload))
+    _chmod_600(tmp)
+    os.replace(tmp, path)  # atomic on the same filesystem
 
 
 def _chmod_600(path: Path) -> None:
@@ -53,21 +39,12 @@ def _chmod_600(path: Path) -> None:
         pass  # e.g. Windows / exotic filesystems — best effort
 
 
-def _write_encrypted(path: Path, fernet: Fernet, payload: bytes) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    token = fernet.encrypt(payload)
-    tmp = path.with_suffix(".tmp")
-    tmp.write_bytes(token)
-    _chmod_600(tmp)
-    os.replace(tmp, path)  # atomic on the same filesystem
-
-
-def _read_encrypted(path: Path, fernet: Fernet, what: str) -> bytes | None:
+def _read_encrypted(path: Path, v: vault.Vault, what: str) -> bytes | None:
     if not path.exists():
         return None
     try:
-        return fernet.decrypt(path.read_bytes())
-    except InvalidToken as exc:
+        return v.open(path.read_bytes())
+    except vault.DecryptError as exc:
         raise RuntimeError(
             f"Cannot decrypt {what} — the master key changed or the store is "
             f"corrupt. Fix DEBRID_HUB_SECRET_KEY or delete {path} to start over."
@@ -77,10 +54,12 @@ def _read_encrypted(path: Path, fernet: Fernet, what: str) -> bytes | None:
 class SecretStore:
     """Encrypted-at-rest storage for provider API keys.
 
-    Keys live in `<data_dir>/secrets.enc`, encrypted with Fernet (AES-128-CBC +
-    HMAC). The master key comes from `DEBRID_HUB_SECRET_KEY` if set (a Fernet key
-    or any passphrase, from which a key is derived); otherwise a random key is
-    generated once and kept in `<data_dir>/secret.key` with 0600 perms.
+    Keys live in `<data_dir>/secrets.enc`, encrypted with a post-quantum hybrid
+    scheme (see vault.py: ML-KEM-1024 + X25519, ChaCha20-Poly1305). The master
+    secret comes from `DEBRID_HUB_SECRET_KEY` if set (any passphrase, stretched
+    with scrypt); otherwise a random one is generated once and kept in
+    `<data_dir>/master.key` with 0600 perms. Files written by older versions
+    (Fernet) are migrated automatically the first time the store is opened.
 
     Losing the master key (or the generated key file) makes the stored secrets
     unrecoverable — that is the point of encrypting them.
@@ -90,17 +69,17 @@ class SecretStore:
         self.dir = Path(data_dir).expanduser()
         self._secrets_path = self.dir / _SECRETS_FILE
         self._master_key = (master_key or "").strip()
-        self._fernet: Fernet | None = None
+        self._vault: vault.Vault | None = None
 
-    def _fernet_obj(self) -> Fernet:
-        if self._fernet is None:
-            self._fernet = Fernet(_load_or_create_key(self.dir, self._master_key))
-        return self._fernet
+    def _vault_obj(self) -> vault.Vault:
+        if self._vault is None:
+            self._vault = _vault(self.dir, self._master_key)
+        return self._vault
 
     # -- read / write ------------------------------------------------------
     def load(self) -> dict[str, str]:
         """Return the decrypted, non-empty managed credentials (may be empty)."""
-        raw = _read_encrypted(self._secrets_path, self._fernet_obj(), "the credential store")
+        raw = _read_encrypted(self._secrets_path, self._vault_obj(), "the credential store")
         if raw is None:
             return {}
         data = json.loads(raw)
@@ -111,7 +90,7 @@ class SecretStore:
             {k: v for k, v in data.items() if k in MANAGED and v},
             separators=(",", ":"),
         ).encode()
-        _write_encrypted(self._secrets_path, self._fernet_obj(), payload)
+        _write_encrypted(self._secrets_path, self._vault_obj(), payload)
 
     def set(self, provider: str, value: str) -> None:
         if provider not in MANAGED:
@@ -158,12 +137,12 @@ class AddonStore:
         self.dir = Path(data_dir).expanduser()
         self._path = self.dir / _ADDONS_FILE
         self._master_key = (master_key or "").strip()
-        self._fernet: Fernet | None = None
+        self._vault: vault.Vault | None = None
 
-    def _fernet_obj(self) -> Fernet:
-        if self._fernet is None:
-            self._fernet = Fernet(_load_or_create_key(self.dir, self._master_key))
-        return self._fernet
+    def _vault_obj(self) -> vault.Vault:
+        if self._vault is None:
+            self._vault = _vault(self.dir, self._master_key)
+        return self._vault
 
     @staticmethod
     def make_id(url: str) -> str:
@@ -171,14 +150,14 @@ class AddonStore:
 
     def load(self) -> dict[str, dict]:
         """id -> {url, name, resources, types, catalogs}"""
-        raw = _read_encrypted(self._path, self._fernet_obj(), "the addon store")
+        raw = _read_encrypted(self._path, self._vault_obj(), "the addon store")
         if raw is None:
             return {}
         return json.loads(raw)
 
     def _save(self, data: dict[str, dict]) -> None:
         payload = json.dumps(data, separators=(",", ":")).encode()
-        _write_encrypted(self._path, self._fernet_obj(), payload)
+        _write_encrypted(self._path, self._vault_obj(), payload)
 
     def upsert(self, url: str, meta: dict) -> str:
         """Store (or update) one addon entry. `meta` is whatever non-secret
@@ -203,7 +182,7 @@ class FavoritesStore:
     """Plain (unencrypted) storage for favorited Discover catalog items --
     just a movie/series id + the display fields needed to render a poster
     card, nothing secret. Lives in `<data_dir>/favorites.json` next to the
-    encrypted stores, but doesn't share their Fernet key since there's
+    encrypted stores, but isn't sealed with the master key since there's
     nothing here worth encrypting.
 
     Entries are keyed by "{type}:{id}" (e.g. "movie:tt1234567") since a

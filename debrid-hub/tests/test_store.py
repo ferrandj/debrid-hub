@@ -46,7 +46,7 @@ class TestSecretStore:
     def test_key_file_has_owner_only_permissions(self, data_dir):
         store = SecretStore(data_dir)
         store.set("torbox", "x")
-        mode = os.stat(f"{data_dir}/secret.key").st_mode & 0o777
+        mode = os.stat(f"{data_dir}/master.key").st_mode & 0o777
         assert mode == 0o600
 
     def test_wrong_master_key_raises_clear_error(self, data_dir):
@@ -114,7 +114,7 @@ class TestAddonStore:
         SecretStore(data_dir, master_key="shared-key").set("torbox", "provider-key")
         addons = AddonStore(data_dir, master_key="shared-key")
         addons.upsert("https://example.com/manifest.json", {"name": "Test"})
-        # both files exist, both decryptable with the same key, only one secret.key
+        # both files exist, both decryptable with the same key, only one master.key
         import os
         assert os.path.exists(f"{data_dir}/secrets.enc")
         assert os.path.exists(f"{data_dir}/addons.enc")

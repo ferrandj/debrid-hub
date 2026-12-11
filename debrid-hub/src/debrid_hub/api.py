@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import logging
 from contextlib import asynccontextmanager
 from pathlib import Path
 
@@ -9,7 +10,7 @@ from fastapi.responses import HTMLResponse
 from pydantic import BaseModel, Field
 
 from . import addons as addons_client
-from . import watchfolder
+from . import vault, watchfolder
 from .downloader import (
     DownloadManager,
     FolderError,
@@ -123,6 +124,10 @@ class FavoriteRequest(BaseModel):
 
 def create_app(settings: Settings | None = None) -> FastAPI:
     settings = settings or get_settings()
+    try:  # re-encrypt a store written by an older (non post-quantum) version, once, before anything reads it
+        vault.migrate_legacy(settings.data_dir, settings.secret_key)
+    except Exception as exc:  # noqa: BLE001 -- surfaced again by the store itself ("Cannot decrypt ...")
+        logging.getLogger("debrid_hub").error("Store migration failed: %s", exc)
     agg = Aggregator(settings)
     discover = DiscoverHub(settings)
     cleaner = watchfolder.WatchFolderCleaner(settings)

@@ -75,7 +75,7 @@ env vars at all — you can add keys later from the **UI, CLI, or API** (see bel
 ## Configuring keys (UI / CLI / API)
 
 Keys can come from env vars **or** be saved at runtime, **encrypted at rest**
-(Fernet / AES) under `DEBRID_HUB_DATA_DIR`. A key saved this way overrides the
+(post-quantum: ML-KEM-1024 + X25519 hybrid, ChaCha20-Poly1305) under `DEBRID_HUB_DATA_DIR`. A key saved this way overrides the
 matching env var; removing it falls back to the env var. Providers rebuild live —
 no restart needed.
 
@@ -84,8 +84,9 @@ no restart needed.
   hidden), `debrid-hub config list`, `debrid-hub config remove <provider>`.
 - **API**: `PUT /api/config` with `{"realdebrid":"…"}` (see REST table).
 
-The store is encrypted with a master key from `DEBRID_HUB_SECRET_KEY`, or an
-auto-generated `secret.key` kept alongside the store. In Docker, mount a volume at
+The store is encrypted with a master key from `DEBRID_HUB_SECRET_KEY` (any
+passphrase, stretched with scrypt; **recommended**, so the key does not sit next to
+the data), or an auto-generated `master.key` kept alongside the store. In Docker, mount a volume at
 `DEBRID_HUB_DATA_DIR` (the compose file does this) so keys survive a recreate.
 Endpoints and CLI never echo a stored key back — only whether one is set.
 
@@ -101,9 +102,29 @@ curl -X POST localhost:8080/api/config/reload                       # or the ⟳
 `GET /api/config` always reflects the store's current contents, but the live
 providers used for listing/resolving/deleting only pick up a change on reload —
 that's what `POST /api/config/reload` (and the UI's **⟳ Load** button) is for.
-This is also how you move the store between hosts: copy `secrets.enc` +
-`secret.key` from one `DEBRID_HUB_DATA_DIR` into another (matching
-`DEBRID_HUB_SECRET_KEY` if you didn't use the generated key file), then Load.
+This is also how you move the store between hosts: copy `secrets.enc`,
+`addons.enc` and `master.key` (or `kdf.salt` when you use `DEBRID_HUB_SECRET_KEY`) from one
+`DEBRID_HUB_DATA_DIR` into another (same `DEBRID_HUB_SECRET_KEY`), then Load.
+
+### Upgrading from an older version (automatic migration)
+
+Versions before the post-quantum store kept keys in Fernet (AES-128). The first
+start of the new version re-encrypts `secrets.enc` / `addons.enc` by itself — nothing
+to type, same passphrase if you had one — and logs a line saying so. The old files
+and the old `secret.key` are kept in `DEBRID_HUB_DATA_DIR/legacy-backup/` as a safety
+net. Check that your keys still show up in ⚙ Keys, then:
+
+```bash
+docker compose exec debrid-hub debrid-hub config status        # every file should say "post-quantum"
+docker compose exec debrid-hub debrid-hub config purge-legacy  # delete the old AES-128 backup
+```
+
+Optional, one line, worth doing once: put a passphrase in `DEBRID_HUB_SECRET_KEY`
+(compose/.env) so the master key is not stored beside the data. Do it **before** the
+first start of the new version and the migration uses it right away. Adding or
+changing it *after* the migration makes the existing store unreadable (the key
+changes): re-enter your provider keys in ⚙ Keys afterwards, or delete `secrets.enc`
+and `addons.enc` first.
 
 ## JD2: clipboard or watch folder
 

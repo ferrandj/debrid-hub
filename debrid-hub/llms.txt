@@ -69,7 +69,7 @@ Key facts for agents:
 - `src/debrid_hub/api.py` — FastAPI app + request models
 - `src/debrid_hub/cli.py` — Typer CLI
 - `src/debrid_hub/web/index.html` — self-contained web UI (series grouping + Discover UI live here)
-- `src/debrid_hub/store.py` / `config.py` — encrypted secret store (provider keys + addon URLs), settings
+- `src/debrid_hub/store.py` / `vault.py` / `config.py` — encrypted secret store (provider keys + addon URLs; post-quantum ML-KEM-1024 + X25519 + ChaCha20-Poly1305, auto-migrates old Fernet files), settings
 - `src/debrid_hub/addons.py` — generic Stremio-protocol HTTP client (manifest/catalog/meta/stream)
 - `src/debrid_hub/downloader.py` — direct server-side downloads: path confinement, folder picker helpers, DownloadManager job queue
 - `src/debrid_hub/discover.py` — DiscoverHub: orchestrates addons.py + AddonStore, opaque stream tokens
