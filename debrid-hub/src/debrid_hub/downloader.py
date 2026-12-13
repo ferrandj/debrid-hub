@@ -105,7 +105,12 @@ def make_folder(root: str, rel: str | None, name: str) -> str:
 # -- Download settings (chosen in the UI, persisted in the data dir) ------
 
 _PREFS_FILE = "download.json"
-DEFAULT_PREFS = {"folder": None, "organize": True, "movies_dir": "Films", "series_dir": "Series"}
+# `movies_folder` / `series_folder`: dedicated destinations (relative to the browse root) -- typically two separate
+# volumes mounted in the compose file. None = not chosen: that kind falls back to <folder>/<movies_dir|series_dir>.
+DEFAULT_PREFS = {
+    "folder": None, "organize": True, "movies_dir": "Films", "series_dir": "Series",
+    "movies_folder": None, "series_folder": None,
+}
 
 
 def load_prefs(data_dir: str) -> dict:
@@ -124,6 +129,9 @@ def load_prefs(data_dir: str) -> dict:
     for key in ("movies_dir", "series_dir"):
         if isinstance(data.get(key), str) and safe_filename(data[key]):
             prefs[key] = safe_filename(data[key])
+    for key in ("movies_folder", "series_folder"):
+        if isinstance(data.get(key), str):
+            prefs[key] = data[key]
     return prefs
 
 
@@ -220,18 +228,23 @@ def movie_title(name: str) -> str | None:
     return title or None
 
 
+def media_kind(name: str) -> tuple[str, str] | None:
+    """('series', 'Show') or ('movies', 'Title (Year)') for a video/subtitle file name; None for anything else."""
+    show = series_title(name)
+    if show and _split_ext(name)[1] in _MEDIA_EXT:
+        return "series", show
+    movie = movie_title(name)
+    return ("movies", movie) if movie else None
+
+
 def classify(name: str, movies_dir: str = "Films", series_dir: str = "Series") -> list[str]:
     """Subfolders (relative to the destination) a file should go in: e.g.
     ['Series', 'Pioneer One'] or ['Films', 'Big Buck Bunny (2008)']. Anything
     that isn't a video/subtitle file stays at the top: []."""
-    show = series_title(name)
-    if show and _split_ext(name)[1] in _MEDIA_EXT:
-        parts = [series_dir, show]
-    else:
-        movie = movie_title(name)
-        if not movie:
-            return []
-        parts = [movies_dir, movie]
+    kind = media_kind(name)
+    if kind is None:
+        return []
+    parts = [series_dir if kind[0] == "series" else movies_dir, kind[1]]
     return [p for p in (safe_filename(x) for x in parts) if p]
 
 
@@ -367,14 +380,24 @@ class DownloadManager:
         return self._jobs.get(job_id)
 
     def enqueue(self, url: str, folder: str | None, name: str | None, organize: dict | None = None) -> Job:
-        """Queue a download into `folder`. With `organize`
-        ({"movies_dir", "series_dir"}), it goes into a per-title subfolder
-        (see `classify`) based on `name`."""
-        dest = safe_subpath(self.root, folder)
-        if organize and name:
-            for part in classify(name, organize.get("movies_dir", "Films"), organize.get("series_dir", "Series")):
-                dest = resolve_child(dest, part)
-            dest = safe_subpath(self.root, rel_of(self.root, dest))
+        """Queue a download into `folder`. With `organize` ({"movies_dir", "series_dir", and optionally
+        "movies_folder", "series_folder"}), a film/episode goes into a per-title subfolder based on `name`
+        (see `media_kind`): of its dedicated folder when one is set, else of <folder>/<movies_dir|series_dir>."""
+        dest = safe_subpath(self.root, folder) if folder is not None else None
+        kind = media_kind(name) if (organize and name) else None
+        if kind is not None:
+            own = organize.get(f"{kind[0]}_folder")
+            if own is not None:
+                dest = resolve_child(safe_subpath(self.root, own), safe_filename(kind[1]))
+            elif dest is not None:
+                sub = organize.get("series_dir", "Series") if kind[0] == "series" else organize.get("movies_dir", "Films")
+                for part in (safe_filename(sub), safe_filename(kind[1])):
+                    if part:
+                        dest = resolve_child(dest, part)
+            if dest is not None:
+                dest = safe_subpath(self.root, rel_of(self.root, dest))
+        if dest is None:
+            raise FolderError("No destination folder for this file.")
         dest.mkdir(parents=True, exist_ok=True)
         job = Job(
             id=f"dl{next(self._ids)}",

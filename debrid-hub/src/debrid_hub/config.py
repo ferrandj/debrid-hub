@@ -21,6 +21,8 @@ class Settings:
     watch_cleanup_minutes: int = 0   # purge dropped files older than this many minutes; 0 disables
     download_dir: str = ""       # root folder (mount a volume here) for server-side downloads
     download_concurrency: int = 2    # how many server-side downloads run at once
+    movies_folder: str = ""      # default folder for films (e.g. a volume mounted at /movies); the UI can override it
+    series_folder: str = ""      # default folder for series (e.g. a volume mounted at /series)
 
 
 def _flag(name: str) -> bool:
@@ -50,4 +52,6 @@ def get_settings() -> Settings:
         watch_cleanup_minutes=int(os.getenv("DEBRID_HUB_WATCH_CLEANUP_MINUTES", "0") or 0),
         download_dir=os.getenv("DEBRID_HUB_DOWNLOAD_DIR", "").strip(),
         download_concurrency=int(os.getenv("DEBRID_HUB_DOWNLOAD_CONCURRENCY", "2") or 2),
+        movies_folder=os.getenv("DEBRID_HUB_MOVIES_FOLDER", "").strip(),
+        series_folder=os.getenv("DEBRID_HUB_SERIES_FOLDER", "").strip(),
     )

@@ -79,6 +79,14 @@ class SetFolderRequest(BaseModel):
     )
     movies_dir: str | None = Field(default=None, description="Name of the movies subfolder (default 'Films').")
     series_dir: str | None = Field(default=None, description="Name of the series subfolder (default 'Series').")
+    movies_folder: str | None = Field(
+        default=None,
+        description="Dedicated folder for films (relative to the browse root), e.g. a mounted volume. Send null to clear it.",
+    )
+    series_folder: str | None = Field(
+        default=None,
+        description="Dedicated folder for series (relative to the browse root). Send null to clear it.",
+    )
 
 
 class CreateFolderRequest(BaseModel):
@@ -331,11 +339,38 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 pass
         return "" if locked else None
 
+    def _kind_folder(kind: str) -> str | None:
+        """The dedicated folder for "movies" / "series": the one chosen in the UI, else the DEBRID_HUB_*_FOLDER
+        default. Only if it exists (a volume that failed to mount must not be silently recreated in the container)."""
+        saved = load_prefs(settings.data_dir)[f"{kind}_folder"]
+        for candidate in (saved, getattr(settings, f"{kind}_folder") or None):
+            if candidate is None:
+                continue
+            try:
+                target = safe_subpath(browse_root, candidate)
+            except FolderError:
+                continue
+            if target.is_dir():
+                return rel_of(browse_root, target)
+        return None
+
+    def _organize_prefs() -> dict | None:
+        prefs = load_prefs(settings.data_dir)
+        if not prefs["organize"]:
+            return None
+        return {**prefs, "movies_folder": _kind_folder("movies"), "series_folder": _kind_folder("series")}
+
     def _download_settings() -> dict:
         prefs = load_prefs(settings.data_dir)
         folder = _current_folder()
         persistent = is_persistent(safe_subpath(browse_root, folder)) if folder is not None else None
+        kinds = {}
+        for kind in ("movies", "series"):
+            rel = _kind_folder(kind)
+            kinds[f"{kind}_folder"] = rel
+            kinds[f"{kind}_persistent"] = is_persistent(safe_subpath(browse_root, rel)) if rel is not None else None
         return {
+            **kinds,
             "enabled": True,
             "locked": locked,
             "folder": folder,
@@ -374,6 +409,20 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 if not clean:
                     raise HTTPException(status_code=400, detail=f"Invalid folder name for {key}.")
                 updates[key] = clean
+        for key in ("movies_folder", "series_folder"):
+            if key not in body.model_fields_set:
+                continue
+            value = getattr(body, key)
+            if value is None:  # explicit null: back to <folder>/<Films|Series>
+                updates[key] = None
+                continue
+            try:
+                target = safe_subpath(browse_root, value)
+            except FolderError as exc:
+                raise HTTPException(status_code=400, detail=str(exc))
+            if not target.is_dir():
+                raise HTTPException(status_code=400, detail="Folder does not exist.")
+            updates[key] = rel_of(browse_root, target)
         if not updates:
             raise HTTPException(status_code=400, detail="Nothing to update.")
         try:
@@ -412,7 +461,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         ids = body.ids or ([body.id] if body.id else None)
         if not ids:
             raise HTTPException(status_code=400, detail="Provide 'id' or 'ids'.")
+        organize = _organize_prefs()
         folder = body.folder if body.folder is not None else _current_folder()
+        if folder is None and organize:  # no general folder: files that aren't a film/episode follow the films/series ones
+            folder = organize["movies_folder"] if organize["movies_folder"] is not None else organize["series_folder"]
         if folder is None:
             raise HTTPException(status_code=400, detail="Choose a download folder first.")
         try:
@@ -427,8 +479,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             names = {l.id: l.name for l in await agg.list_links()}
         except Exception:  # noqa: BLE001 -- names are only a nicety
             names = {}
-        prefs = load_prefs(settings.data_dir)
-        organize = prefs if prefs["organize"] else None
         jobs: list[dict] = []
         errors: dict[str, str] = {}
         for link_id in ids:

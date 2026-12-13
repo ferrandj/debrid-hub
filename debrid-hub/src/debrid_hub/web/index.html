@@ -532,10 +532,31 @@
       </div>
       <label class="set-check"><input type="checkbox" id="dlOrganize"/> <span data-i18n="set_organize">Sort automatically into Movies / Series, one folder per title</span></label>
       <div id="dlOrganizeOpts">
+        <p class="modal-note" data-i18n="set_kind_note">Films and series can each go to their own folder (e.g. two volumes mounted in the compose file). Without one, they go into a subfolder of the download folder.</p>
+        <div class="cfg-row">
+          <label data-i18n="set_movies_folder">Movies destination</label>
+          <div class="cfg-input">
+            <button class="ghost dl-folder" id="dlMoviesBtn" data-i18n-title="title_pick_movies" title="Choose the folder for films">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>
+              <span id="dlMoviesLabel"></span><b class="chg" data-i18n="btn_change">Change…</b></button>
+            <button class="ghost" id="dlMoviesReset" hidden data-i18n-title="title_kind_reset" title="Back to the subfolder of the download folder">✕</button>
+          </div>
+          <div class="fp-warn" id="dlMoviesWarn" hidden></div>
+        </div>
+        <div class="cfg-row">
+          <label data-i18n="set_series_folder">Series destination</label>
+          <div class="cfg-input">
+            <button class="ghost dl-folder" id="dlSeriesBtn" data-i18n-title="title_pick_series" title="Choose the folder for series">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>
+              <span id="dlSeriesLabel"></span><b class="chg" data-i18n="btn_change">Change…</b></button>
+            <button class="ghost" id="dlSeriesReset" hidden data-i18n-title="title_kind_reset" title="Back to the subfolder of the download folder">✕</button>
+          </div>
+          <div class="fp-warn" id="dlSeriesWarn" hidden></div>
+        </div>
         <div class="set-pair">
-          <div class="cfg-row"><label data-i18n="set_movies_dir">Movies folder</label>
+          <div class="cfg-row" id="dlMoviesDirRow"><label data-i18n="set_movies_dir">Movies subfolder</label>
             <div class="cfg-input"><input type="text" id="dlMoviesDir" autocomplete="off" spellcheck="false"/></div></div>
-          <div class="cfg-row"><label data-i18n="set_series_dir">Series folder</label>
+          <div class="cfg-row" id="dlSeriesDirRow"><label data-i18n="set_series_dir">Series subfolder</label>
             <div class="cfg-input"><input type="text" id="dlSeriesDir" autocomplete="off" spellcheck="false"/></div></div>
         </div>
         <div class="set-preview" id="dlPreview"></div>
@@ -618,7 +639,7 @@
 
 <div class="modal" id="folderModal" hidden>
   <div class="modal-card">
-    <div class="modal-head"><b data-i18n="folder_title">Download folder</b>
+    <div class="modal-head"><b id="folderTitle">Download folder</b>
       <button class="iconbtn" id="folderClose" data-i18n-title="title_close" title="Close">✕</button></div>
     <p class="modal-note" id="fpNote">Files are downloaded <b>by the server</b> into this folder.</p>
     <div class="fp-crumbs" id="fpCrumbs"></div>
@@ -660,7 +681,7 @@ const $ = s => document.querySelector(s);
 let ALL = [], SELECTED = new Set(), AUTH = false;
 let CAPS = {};                 // provider -> [capabilities]
 let WATCH = {enabled:false, cleanup_minutes:0};   // JD2 watch-folder drop, in place of clipboard
-let DL = {enabled:false, locked:false, folder:null, persistent:null, organize:true, movies_dir:'Films', series_dir:'Series', jobs:[], timer:null};   // folder: null = not chosen yet
+let DL = {enabled:false, locked:false, folder:null, persistent:null, organize:true, movies_dir:'Films', series_dir:'Series', movies_folder:null, series_folder:null, movies_persistent:null, series_persistent:null, jobs:[], timer:null};   // folder: null = not chosen yet
 let EXPANDED = new Set();      // open group keys
 let KEYIDS = {};               // group key -> [link ids] (rebuilt each render)
 const SEP = '§';
@@ -691,7 +712,12 @@ const I18N = {
     btn_settings: 'Settings', title_settings: 'Settings: download folder, provider API keys', settings_title: 'Settings',
     set_download_title: 'Direct download', set_download_folder: 'Download folder', btn_change: 'Change…',
     set_organize: 'Sort automatically into Movies / Series, one folder per title',
-    set_movies_dir: 'Movies folder', set_series_dir: 'Series folder',
+    set_movies_dir: 'Movies subfolder', set_series_dir: 'Series subfolder',
+    set_kind_note: 'Films and series can each go to their own folder (e.g. two volumes mounted in the compose file). Without one, they go into a subfolder of the download folder.',
+    set_movies_folder: 'Movies destination', set_series_folder: 'Series destination',
+    title_pick_movies: 'Choose the folder for films', title_pick_series: 'Choose the folder for series',
+    title_kind_reset: 'Back to the subfolder of the download folder', folder_same: 'Subfolder of the download folder',
+    folder_title_movies: 'Movies folder', folder_title_series: 'Series folder', toast_kind_folder_set: '{kind}: {folder}',
     set_preview_movie: 'Title (Year)', set_preview_series: 'Show name', set_preview_episodes: 'episodes',
     set_preview_other: 'other files (zip, iso…)', toast_setting_saved: 'Setting saved',
     title_download_to: 'Download to {folder}', title_download_sorted: 'Download to {folder} (sorted into {movies} / {series})',
@@ -796,7 +822,12 @@ const I18N = {
     btn_settings: 'Réglages', title_settings: 'Réglages : dossier de téléchargement, clés API', settings_title: 'Réglages',
     set_download_title: 'Téléchargement direct', set_download_folder: 'Dossier de téléchargement', btn_change: 'Changer…',
     set_organize: 'Classer automatiquement en Films / Séries, un dossier par titre',
-    set_movies_dir: 'Dossier des films', set_series_dir: 'Dossier des séries',
+    set_movies_dir: 'Sous-dossier des films', set_series_dir: 'Sous-dossier des séries',
+    set_kind_note: 'Les films et les séries peuvent chacun aller dans leur propre dossier (ex. deux volumes montés dans le compose). Sans dossier dédié, ils vont dans un sous-dossier du dossier de téléchargement.',
+    set_movies_folder: 'Destination des films', set_series_folder: 'Destination des séries',
+    title_pick_movies: 'Choisir le dossier des films', title_pick_series: 'Choisir le dossier des séries',
+    title_kind_reset: 'Revenir au sous-dossier du dossier de téléchargement', folder_same: 'Sous-dossier du dossier de téléchargement',
+    folder_title_movies: 'Dossier des films', folder_title_series: 'Dossier des séries', toast_kind_folder_set: '{kind} : {folder}',
     set_preview_movie: 'Titre (Année)', set_preview_series: 'Nom de la série', set_preview_episodes: 'épisodes',
     set_preview_other: 'autres fichiers (zip, iso…)', toast_setting_saved: 'Réglage enregistré',
     title_download_to: 'Télécharger dans {folder}', title_download_sorted: 'Télécharger dans {folder} (classé en {movies} / {series})',
@@ -1393,22 +1424,36 @@ function syncDownloadUi(){
   $('#dlStart').hidden = !DL.enabled;
   $('#dlSettings').hidden = !DL.enabled;
   const chosen = DL.folder!==null;
+  const hasDest = chosen || DL.movies_folder!==null || DL.series_folder!==null;   // somewhere to put a download
   $('#dlFolderLabel').textContent = chosen ? folderLabel(DL.folder) : t('folder_choose');
   const warn = chosen && DL.persistent===false;
   $('#dlFolderBtn').classList.toggle('warn', warn);
   $('#dlFolderWarn').innerHTML = t('folder_not_persistent'); $('#dlFolderWarn').hidden = !warn;
-  $('#dlStart').title = !chosen ? t('toast_choose_folder_first')
-    : (DL.organize ? t('title_download_sorted',{folder:folderLabel(DL.folder), movies:DL.movies_dir, series:DL.series_dir})
-                   : t('title_download_to',{folder:folderLabel(DL.folder)})) + (warn?'\n'+t('title_not_persistent'):'');
+  let kindWarn = false;
+  for(const k of ['movies','series']){
+    const K = k==='movies' ? 'Movies' : 'Series', own = DL[k+'_folder'];
+    $('#dl'+K+'Label').textContent = own!==null ? folderLabel(own) : t('folder_same');
+    $('#dl'+K+'Reset').hidden = own===null;
+    $('#dl'+K+'DirRow').hidden = own!==null;
+    const w = own!==null && DL[k+'_persistent']===false;
+    kindWarn = kindWarn || w;
+    $('#dl'+K+'Btn').classList.toggle('warn', w);
+    $('#dl'+K+'Warn').innerHTML = t('folder_not_persistent'); $('#dl'+K+'Warn').hidden = !w;
+  }
+  const anyWarn = warn || kindWarn;
+  $('#dlStart').title = !hasDest ? t('toast_choose_folder_first')
+    : (DL.organize ? (chosen ? t('title_download_sorted',{folder:folderLabel(DL.folder), movies:DL.movies_dir, series:DL.series_dir})
+                             : t('title_download_to',{folder:[DL.movies_folder,DL.series_folder].filter(x=>x!==null).map(folderLabel).join(' + ')}))
+                   : t('title_download_to',{folder:folderLabel(DL.folder)})) + (anyWarn?'\n'+t('title_not_persistent'):'');
   $('#dlOrganize').checked = !!DL.organize;
   $('#dlOrganizeOpts').hidden = !DL.organize;
   if(document.activeElement!==$('#dlMoviesDir')) $('#dlMoviesDir').value = DL.movies_dir;
   if(document.activeElement!==$('#dlSeriesDir')) $('#dlSeriesDir').value = DL.series_dir;
   const base = chosen ? DL.folder : '…';
   $('#dlPreview').textContent = [
-    joinPath(base, DL.movies_dir, t('set_preview_movie'))+'/film.mkv',
-    joinPath(base, DL.series_dir, t('set_preview_series'))+'/'+t('set_preview_episodes')+'.mkv',
-    joinPath(base, t('set_preview_other')),
+    (DL.movies_folder!==null ? joinPath(DL.movies_folder) : joinPath(base, DL.movies_dir))+'/'+t('set_preview_movie')+'/film.mkv',
+    (DL.series_folder!==null ? joinPath(DL.series_folder) : joinPath(base, DL.series_dir))+'/'+t('set_preview_series')+'/'+t('set_preview_episodes')+'.mkv',
+    joinPath(chosen ? DL.folder : (DL.movies_folder!==null ? DL.movies_folder : DL.series_folder), t('set_preview_other')),
   ].join('\n');
   const active = DL.jobs.filter(j=>ACTIVE_DL.has(j.status)).length;
   $('#dlCount').hidden = !active; $('#dlCount').textContent = active;
@@ -1418,7 +1463,7 @@ function applyFolderState(d){
   if('locked' in d) DL.locked = !!d.locked;
   DL.folder = (d.folder===undefined) ? DL.folder : d.folder;
   DL.persistent = (d.persistent===undefined) ? null : d.persistent;
-  for(const k of ['organize','movies_dir','series_dir']) if(k in d) DL[k]=d[k];
+  for(const k of ['organize','movies_dir','series_dir','movies_folder','series_folder','movies_persistent','series_persistent']) if(k in d) DL[k]=d[k];
 }
 async function saveDlSetting(patch){
   try{
@@ -1439,14 +1484,16 @@ async function loadDownloads(){
   syncDownloadUi();
   if(DL.enabled) await pollDownloads();
 }
-async function setDlFolder(path){
+async function setDlFolder(path, target='folder'){
   try{
     const d=await api('/api/download-folder',{method:'PUT',headers:{'Content-Type':'application/json'},
-      body:JSON.stringify({folder:path||''})});
+      body:JSON.stringify({[target]:path||''})});
     applyFolderState(d);
   }catch(e){ if(e.message!=='unauthorized') toast(t('toast_folder_failed',{msg:e.message}),true); return false; }
   syncDownloadUi();
-  toast(t('toast_folder_set',{folder:folderLabel(DL.folder)}), DL.persistent===false);
+  if(target==='folder') toast(t('toast_folder_set',{folder:folderLabel(DL.folder)}), DL.persistent===false);
+  else toast(t('toast_kind_folder_set',{kind:t(target==='movies_folder'?'folder_title_movies':'folder_title_series'), folder:folderLabel(DL[target])}),
+             DL[target.replace('_folder','_persistent')]===false);
   return true;
 }
 
@@ -1474,9 +1521,13 @@ async function fpNavigate(path){
   $('#fpList').innerHTML = up + (items || `<div class="fp-empty">${esc(t('folder_empty'))}</div>`);
   return true;
 }
-async function openFolderPicker(){
+let FP_TARGET = 'folder';   // which setting the picker edits: folder | movies_folder | series_folder
+async function openFolderPicker(target='folder'){
+  FP_TARGET = target;
+  $('#folderTitle').textContent = t(target==='movies_folder' ? 'folder_title_movies' : target==='series_folder' ? 'folder_title_series' : 'folder_title');
   $('#fpNewName').value='';
-  if(!(await fpNavigate(DL.folder||'')) && !(await fpNavigate(''))) return;
+  const start = DL[target]!==null && DL[target]!==undefined ? DL[target] : (DL.folder||'');
+  if(!(await fpNavigate(start)) && !(await fpNavigate(''))) return;
   $('#folderModal').hidden=false;
 }
 function closeFolderPicker(){ $('#folderModal').hidden=true; FP_THEN=null; }
@@ -1495,7 +1546,7 @@ $('#fpCreate').onclick=fpCreate;
 $('#fpNewName').onkeydown=e=>{ if(e.key==='Enter') fpCreate(); };
 let FP_THEN = null;   // action to run once a folder is chosen (e.g. the pending download)
 $('#folderUse').onclick=async()=>{
-  if(!(await setDlFolder(FP.path))) return;
+  if(!(await setDlFolder(FP.path, FP_TARGET))) return;
   const then=FP_THEN;
   closeFolderPicker();
   if(then) then();
@@ -1503,11 +1554,15 @@ $('#folderUse').onclick=async()=>{
 $('#folderClose').onclick=closeFolderPicker; $('#folderCancel').onclick=closeFolderPicker;
 $('#folderModal').onclick=e=>{ if(e.target===$('#folderModal')) closeFolderPicker(); };
 $('#dlFolderBtn').onclick=()=>openFolderPicker();
+$('#dlMoviesBtn').onclick=()=>openFolderPicker('movies_folder');
+$('#dlSeriesBtn').onclick=()=>openFolderPicker('series_folder');
+$('#dlMoviesReset').onclick=()=>saveDlSetting({movies_folder:null});
+$('#dlSeriesReset').onclick=()=>saveDlSetting({series_folder:null});
 
 /* Start downloads */
 $('#dlStart').onclick=async()=>{
   const ids=[...SELECTED]; if(!ids.length) return;
-  if(DL.folder===null){
+  if(DL.folder===null && DL.movies_folder===null && DL.series_folder===null){
     toast(t('toast_choose_folder_first'));
     await openFolderPicker();
     FP_THEN=()=>$('#dlStart').click();

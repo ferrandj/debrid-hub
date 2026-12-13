@@ -8,7 +8,7 @@ const FIXTURE = path.join(__dirname, 'fixtures', 'mock_links.json');
 async function run() {
   const suite = new Suite('Settings: download folder + auto-sort');
   const data = JSON.parse(fs.readFileSync(FIXTURE, 'utf8'));
-  const state = { enabled: true, locked: false, folder: 'downloads', persistent: true, organize: true, movies_dir: 'Films', series_dir: 'Series' };
+  const state = { enabled: true, locked: false, folder: 'downloads', persistent: true, organize: true, movies_dir: 'Films', series_dir: 'Series', movies_folder: null, series_folder: null };
   const puts = [];
 
   function fakeFetch(reqPath, opts = {}) {
@@ -24,6 +24,7 @@ async function run() {
       Object.assign(state, req);
       body = { ok: true, ...state };
     } else if (url.pathname === '/api/download-folder') body = state;
+    else if (url.pathname === '/api/download-folders') body = { enabled: true, locked: false, path: '', parent: null, folders: ['movies'], persistent: true };
     else if (url.pathname === '/api/downloads') body = { enabled: true, jobs: [] };
     return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve(body) });
   }
@@ -54,6 +55,27 @@ async function run() {
   await waitFor(() => q('#dlPreview').textContent.includes('/downloads/Movies/'));
   suite.assert('preview follows the new name', true);
 
+  // dedicated folders for films / series (e.g. two mounted volumes)
+  suite.assert('no dedicated folder yet: subfolder name inputs visible', !q('#dlMoviesDirRow').hidden && q('#dlMoviesReset').hidden);
+  q('#dlMoviesBtn').click();
+  await waitFor(() => !q('#folderModal').hidden);
+  suite.assert('picker is titled for films', q('#folderTitle').textContent.length > 0 && q('#folderTitle').textContent !== 'Download folder');
+  q('#folderUse').click();
+  await waitFor(() => puts.some(p => 'movies_folder' in p));
+  suite.assert('picking saves movies_folder, not folder', puts.at(-1).movies_folder !== undefined && !('folder' in puts.at(-1)));
+  state.movies_folder = 'movies'; state.movies_persistent = true;
+  q('#dlSeriesBtn').click();
+  await waitFor(() => !q('#folderModal').hidden);
+  q('#folderUse').click();
+  await waitFor(() => puts.some(p => 'series_folder' in p));
+  await waitFor(() => q('#dlMoviesLabel').textContent === '/movies');
+  suite.assert('films destination shown, its subfolder input hidden', q('#dlMoviesDirRow').hidden && !q('#dlMoviesReset').hidden);
+  suite.assert('preview uses the films folder', q('#dlPreview').textContent.includes('/movies/Title (Year)/film.mkv'));
+  const n = puts.length;
+  q('#dlMoviesReset').click();
+  await waitFor(() => puts.length === n + 1);
+  suite.assert('✕ clears it (null)', puts.at(-1).movies_folder === null);
+  puts.splice(1); // back to just the rename, for the checks below
   q('#dlOrganize').checked = false;
   q('#dlOrganize').dispatchEvent(new window.Event('change'));
   await waitFor(() => puts.length === 2);

@@ -398,3 +398,83 @@ class TestOrganizeApi:
         assert (root / "Series" / "PIONEER ONE" / "Pioneer.One.S01E01.1080p.WEB-DL.mkv").exists()
         assert (root / "Series" / "PIONEER ONE" / "Pioneer.One.S02E01.1080p.WEB-DL.mkv").exists()
         assert (root / "ubuntu-24.04.2-desktop-amd64.iso").exists()
+
+
+class TestSeparateFolders:
+    """Films and series in two different folders (e.g. two volumes mounted in the compose file)."""
+
+    def _run(self, client, ids):
+        jobs = client.post("/api/downloads", json={"ids": ids}).json()["jobs"]
+        for _ in range(300):
+            if all(j["status"] == "done" for j in client.get("/api/downloads").json()["jobs"]):
+                break
+            time.sleep(0.01)
+        return jobs
+
+    def _ids(self, client):
+        links = {l["name"]: l["id"] for l in client.get("/api/links").json()["links"]}
+        return [links["Big.Buck.Bunny.2160p.HDR.mkv"], links["Pioneer.One.S01E01.1080p.WEB-DL.mkv"],
+                links["ubuntu-24.04.2-desktop-amd64.iso"]]
+
+    def test_chosen_in_the_app(self, data_dir, tmp_path):
+        movies, series, other = tmp_path / "movies", tmp_path / "series", tmp_path / "dl"
+        for d in (movies, series, other):
+            d.mkdir()
+        rel = lambda p: str(p).lstrip("/")  # noqa: E731
+        with app_client(data_dir=data_dir, enable_mock=True) as client:
+            client.app.state.downloads._client = httpx.AsyncClient(transport=_transport())
+            assert client.get("/api/download-folder").json()["movies_folder"] is None
+            body = client.put("/api/download-folder", json={"movies_folder": rel(movies), "series_folder": rel(series),
+                                                              "folder": rel(other)}).json()
+            assert (body["movies_folder"], body["series_folder"]) == (rel(movies), rel(series))
+            self._run(client, self._ids(client))
+        assert (movies / "Big Buck Bunny" / "Big.Buck.Bunny.2160p.HDR.mkv").exists()
+        assert (series / "Pioneer One" / "Pioneer.One.S01E01.1080p.WEB-DL.mkv").exists()
+        assert (other / "ubuntu-24.04.2-desktop-amd64.iso").exists()
+        assert not (other / "Films").exists() and not (other / "Series").exists()
+
+    def test_only_films_has_its_own_folder(self, data_dir, tmp_path):
+        movies, other = tmp_path / "movies", tmp_path / "dl"
+        movies.mkdir(); other.mkdir()
+        with app_client(data_dir=data_dir, enable_mock=True) as client:
+            client.app.state.downloads._client = httpx.AsyncClient(transport=_transport())
+            client.put("/api/download-folder", json={"movies_folder": str(movies).lstrip("/"), "folder": str(other).lstrip("/")})
+            self._run(client, self._ids(client))
+        assert (movies / "Big Buck Bunny").is_dir()
+        assert (other / "Series" / "Pioneer One").is_dir()  # old behaviour for the kind without its own folder
+
+    def test_without_a_general_folder_other_files_follow_the_films(self, data_dir, tmp_path):
+        movies, series = tmp_path / "movies", tmp_path / "series"
+        movies.mkdir(); series.mkdir()
+        with app_client(data_dir=data_dir, enable_mock=True) as client:
+            client.app.state.downloads._client = httpx.AsyncClient(transport=_transport())
+            client.put("/api/download-folder", json={"movies_folder": str(movies).lstrip("/"), "series_folder": str(series).lstrip("/")})
+            self._run(client, self._ids(client))
+        assert (movies / "ubuntu-24.04.2-desktop-amd64.iso").exists()
+        assert (series / "Pioneer One").is_dir()
+
+    def test_env_defaults_and_ui_override(self, data_dir, tmp_path):
+        movies, series, alt = tmp_path / "movies", tmp_path / "series", tmp_path / "alt"
+        for d in (movies, series, alt):
+            d.mkdir()
+        with app_client(data_dir=data_dir, movies_folder=str(movies), series_folder=str(series)) as client:
+            body = client.get("/api/download-folder").json()
+            assert (body["movies_folder"], body["series_folder"]) == (str(movies).lstrip("/"), str(series).lstrip("/"))
+            body = client.put("/api/download-folder", json={"movies_folder": str(alt).lstrip("/")}).json()
+            assert body["movies_folder"] == str(alt).lstrip("/")
+            # null clears the choice -> back to the env default
+            body = client.put("/api/download-folder", json={"movies_folder": None}).json()
+            assert body["movies_folder"] == str(movies).lstrip("/")
+
+    def test_missing_folder_is_rejected_and_ignored(self, data_dir, tmp_path):
+        with app_client(data_dir=data_dir, movies_folder=str(tmp_path / "not-mounted")) as client:
+            assert client.get("/api/download-folder").json()["movies_folder"] is None  # never recreated silently
+            r = client.put("/api/download-folder", json={"series_folder": str(tmp_path / "nope").lstrip("/")})
+            assert r.status_code == 400
+
+    def test_locked_root_keeps_them_inside(self, data_dir, tmp_path):
+        root = tmp_path / "dl"
+        (root / "Films").mkdir(parents=True)
+        with app_client(data_dir=data_dir, download_dir=str(root)) as client:
+            assert client.put("/api/download-folder", json={"movies_folder": "Films"}).json()["movies_folder"] == "Films"
+            assert client.put("/api/download-folder", json={"movies_folder": "../outside"}).status_code == 400

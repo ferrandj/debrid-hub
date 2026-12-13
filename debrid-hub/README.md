@@ -222,6 +222,27 @@ volumes:
   - /path/on/host/downloads:/downloads   # then pick /downloads in the app
 ```
 
+**Films and series in two different folders** — mount one volume for each and pick
+them in **⚙ Settings → Direct download** (*Movies destination* / *Series
+destination*), or preset them with env vars. Films then go to
+`<movies>/<Title (Year)>/`, episodes to `<series>/<Show>/`; the *download folder*
+only receives what is neither (zip, iso…). A kind without its own folder keeps the
+old behaviour (`<download folder>/Films` or `/Series`).
+
+```yaml
+volumes:
+  - /volume1/medias/movies:/movies
+  - /volume1/medias/series:/series
+  - /volume1/medias/downloads:/downloads   # everything else (optional)
+environment:
+  DEBRID_HUB_MOVIES_FOLDER: "/movies"       # default for films (the app's choice overrides it)
+  DEBRID_HUB_SERIES_FOLDER: "/series"
+```
+
+A folder that doesn't exist (volume not mounted) is ignored rather than created
+inside the container. With `DEBRID_HUB_DOWNLOAD_DIR` set, both folders must be
+inside it.
+
 Optional settings:
 
 ```yaml
@@ -274,7 +295,7 @@ Base URL `http://host:8080`. If `DEBRID_HUB_API_KEY` is set, send `Authorization
 | POST | `/api/delete` | body `{"ids":["…"]}` (or `{"id":"…"}`) → delete from provider; per-id `{"ok":true}`/`{"error":…}` |
 | GET | `/api/watchfolder` | whether a JD2 watch folder is configured + its cleanup interval |
 | POST | `/api/watchfolder/drop` | body `{"ids":["…"], "name":"…"}` → resolve and write a `.crawljob` file into the watch folder |
-| GET / PUT | `/api/download-folder` | direct-download settings: destination folder (+ whether it's on a mounted volume), auto-sort on/off, Films/Series folder names |
+| GET / PUT | `/api/download-folder` | direct-download settings: destination folder (+ whether it's on a mounted volume), auto-sort on/off, Films/Series subfolder names, dedicated `movies_folder` / `series_folder` (`null` clears) |
 | GET | `/api/download-folders?path=…` | subfolders of `path` (relative to `/`, or to `DEBRID_HUB_DOWNLOAD_DIR` when set), for the folder picker |
 | POST | `/api/download-folders` | body `{"path":"Movies","name":"2026"}` → create a folder |
 | GET | `/api/downloads` | server-side download jobs with progress |
