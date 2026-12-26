@@ -15,6 +15,7 @@ MANAGED: tuple[str, ...] = ("realdebrid", "alldebrid", "torbox")
 
 _SECRETS_FILE = "secrets.enc"
 _ADDONS_FILE = "addons.enc"
+_DOWNLOADS_FILE = "downloads.enc"
 _KEY_FILE = "secret.key"
 
 
@@ -197,6 +198,40 @@ class AddonStore:
         data = self.load()
         data.pop(addon_id, None)
         self._save(data)
+
+
+class DownloadStore:
+    """Encrypted-at-rest storage for server-side download jobs.
+
+    A job's direct URL is a live, account-bound debrid link -- handled
+    exactly like a provider API key: the whole job list lives in
+    `<data_dir>/downloads.enc`, encrypted with the same master key as
+    `secrets.enc` / `addons.enc`, and a job's URL is never returned by any
+    API response (see downloader.Job.to_dict). Without this, downloads
+    could not survive a server restart and be resumed.
+    """
+
+    def __init__(self, data_dir: str, master_key: str = "") -> None:
+        self.dir = Path(data_dir).expanduser()
+        self._path = self.dir / _DOWNLOADS_FILE
+        self._master_key = (master_key or "").strip()
+        self._fernet: Fernet | None = None
+
+    def _fernet_obj(self) -> Fernet:
+        if self._fernet is None:
+            self._fernet = Fernet(_load_or_create_key(self.dir, self._master_key))
+        return self._fernet
+
+    def load(self) -> list[dict]:
+        raw = _read_encrypted(self._path, self._fernet_obj(), "the download store")
+        if raw is None:
+            return []
+        data = json.loads(raw)
+        return data if isinstance(data, list) else []
+
+    def save(self, jobs: list[dict]) -> None:
+        payload = json.dumps(jobs, separators=(",", ":")).encode()
+        _write_encrypted(self._path, self._fernet_obj(), payload)
 
 
 class FavoritesStore:

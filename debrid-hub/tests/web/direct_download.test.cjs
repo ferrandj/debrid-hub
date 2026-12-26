@@ -120,8 +120,10 @@ async function run() {
 
   q('#downloadsBtn').click();
   await waitFor(() => q('#dlList .dl-job'));
-  suite.assert('downloads panel shows the job with progress', q('#dlList').textContent.includes('file0.mkv') && q('#dlList').textContent.includes('25%'));
+  suite.assert('header Downloads button opens the downloads tab', !q('#downloadsView').hidden && q('#libraryView').hidden);
+  suite.assert('downloads tab shows the job with progress', q('#dlList').textContent.includes('file0.mkv') && q('#dlList').textContent.includes('25%'));
   suite.assert('active job offers Cancel', !!q('#dlList [data-cancel="dl0"]'));
+  suite.assert('active job offers Pause', !!q('#dlList [data-pause="dl0"]'));
   suite.assert('an active job has no Delete file button', !q('#dlList [data-delfile]'));
 
   // Once finished: "Delete file" removes it from disk (after a confirm).
@@ -132,7 +134,9 @@ async function run() {
   await waitFor(() => deleteCalls.length === 1);
   suite.assert('Delete file asks the server to delete the file', deleteCalls[0].includes('delete_file=true'));
 
-  q('#downloadsClose').click();
+  q('#tabLibrary').click();
+  suite.assert('Library tab switches back', !q('#libraryView').hidden && q('#downloadsView').hidden);
+  await new Promise(r => setTimeout(r, 400));   // let the library reload settle before closing
   window.close();
   return suite.report();
 }

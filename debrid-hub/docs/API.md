@@ -201,7 +201,12 @@ root, `/`-separated): the filesystem root `/` by default, or
 `DEBRID_HUB_DOWNLOAD_DIR` when set — then everything is confined to it
 (`..`, symlinks out → `400`). Files are written to `<name>.part` and renamed
 when complete; existing files are never overwritten (`name (1).ext`). Jobs
-are kept in memory only.
+are persisted in the data dir (`downloads.enc`, encrypted with the same
+master key as the credential store — the direct URLs are account-bound and
+never appear in cleartext on disk or in any response) and restored on
+startup: a job whose final file is still there comes back `done`, any other
+resumable job comes back `paused` with `downloaded` taken from its `.part`
+file. Nothing resumes automatically after a restart.
 
 `persistent` (below) is, inside a container, whether that folder is on a
 mounted volume (`false` = in the container's own layer, lost when it's
@@ -212,15 +217,27 @@ Direct-download settings, saved from the UI (in the data dir). `folder` is
 used when `POST /api/downloads` has no `folder`.
 ```json
 { "enabled": true, "locked": false, "folder": "downloads", "persistent": true,
-  "organize": true, "movies_dir": "Films", "series_dir": "Series" }
+  "organize": true, "movies_dir": "Films", "series_dir": "Series",
+  "films_folder": null, "series_folder": null, "music_folder": null, "concurrency": 2 }
 ```
 `folder` is `null` until one is chosen (or `""` = the root when `locked`).
 `PUT` body (`SetFolderRequest`): any of `folder`, `organize`, `movies_dir`,
-`series_dir` (others unchanged) → same shape plus `"ok": true`; `400` if the
-folder doesn't exist / is outside the root, or a name is invalid.
+`series_dir`, `films_folder`, `series_folder`, `music_folder`, `concurrency`
+(1–16, applied live, others unchanged) → same shape plus `"ok": true`; `400`
+if a folder doesn't exist / is outside the root, or a name is invalid.
+
+**Per-type folders** (`films_folder` / `series_folder` / `music_folder`):
+when a type's folder is set, downloads of that kind go there automatically,
+with no per-download choice — a movie to `<films_folder>/<Title (Year)>/`,
+an episode or season pack to `<series_folder>/<Show>/Season NN/` (anime and
+documentaries are indistinguishable from series by filename, so they follow
+the series route), an audio file flat into `<music_folder>/`. A type with
+no folder set falls back to the auto-sort below; unclassifiable files go
+flat to the historic `folder` (or to `films_folder` when only per-type
+folders are set).
 
 **Auto-sort** (`organize`, default on): each file goes into
-`<folder>/<series_dir>/<Show>/` when its name is an episode (`S01E02`,
+`<folder>/<series_dir>/<Show>/Season NN/` when its name is an episode (`S01E02`,
 `1x02`, `Season 1 Episode 2`) or a season pack, `<folder>/<movies_dir>/<Title (Year)>/`
 for any other video/subtitle file, and `<folder>/` itself otherwise. A title
 folder that already exists with a different case is reused. Each job's
@@ -256,15 +273,29 @@ folder is created.
   "speed": 31457280, "error": null, "created": 1765152000.1, "finished": null
 } ] }
 ```
-`status`: `queued` · `downloading` · `done` · `error` · `cancelled`. `size` is
-`null` when the host sends no `Content-Length`; `speed` is bytes/s. The direct
-URL is never returned.
+`status`: `queued` · `downloading` · `paused` · `done` · `error` · `cancelled`.
+Jobs are listed in queue order, each with its `position`. `size` is
+`null` when the host sends no `Content-Length`; `speed` is bytes/s;
+`eta_seconds` is the estimated seconds left while downloading, else `null`.
+The direct URL is never returned.
 
 ### `POST /api/downloads/{id}/cancel` · `DELETE /api/downloads/{id}` · `POST /api/downloads/clear`
 Cancel a queued/running job (its partial `.part` file is deleted) · forget a
 finished job (`409` while still running) — add `?delete_file=true` to also
 delete the file it downloaded (only that file) → `{ "ok": true,
 "file_deleted": true }` · forget all finished jobs (files kept).
+
+### `POST /api/downloads/{id}/pause` · `/resume` · `/retry` · `/move`
+Pause a queued/downloading job — the `.part` file and byte count are kept ·
+resume a paused job (an HTTP `Range` request continues where it stopped; if
+the server answers `200` instead of `206` the file is restarted cleanly) ·
+retry a failed/cancelled job · move a job in the queue, body
+`{ "direction": "up" | "down" }`. `404` for an unknown id, `409` when the
+action doesn't apply.
+
+### `POST /api/downloads/pause-all` · `POST /api/downloads/resume-all`
+Pause every queued/downloading job · resume every paused job. Return
+`{ "ok": true, "paused": n }` / `{ "ok": true, "resumed": n }`.
 
 ### `GET /health`
 Liveness. `{ "status": "ok", "providers": ["torbox","mock"] }`

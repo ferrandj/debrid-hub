@@ -298,6 +298,49 @@
   .dl-job .st.downloading{background:var(--accent-dim);color:#d9fff8}
   .dl-job .st.done{background:#1d3a2a;color:#7ee2a8}
   .dl-job .st.error{background:var(--danger-dim);color:#f2b8b8}
+  .dl-job .st.paused{background:#3a341d;color:#f5d58a}
+  .dl-job .st.cancelled{background:var(--panel2);color:var(--muted)}
+  .dl-job .x.act:hover{color:var(--accent);border-color:var(--accent)}
+  .dl-toolbar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:14px 0 12px}
+  .dl-toolbar .spacer{flex:1}
+  .dl-toolbar label{font-size:12.5px;color:var(--muted);display:inline-flex;align-items:center;gap:6px}
+  .dl-toolbar input[type=number]{width:56px;background:var(--ink);border:1px solid var(--line);color:var(--text);
+    border-radius:7px;padding:6px 8px;font-family:var(--mono);font-size:12px}
+  #downloadsView .dl-job{max-width:860px}
+  .set-folders{display:grid;gap:2px;margin-bottom:10px}
+  .set-folders .dl-folder{width:100%;max-width:none;justify-content:flex-start}
+  .set-folders .dl-folder span{flex:1;text-align:left}
+  .newui-switch{display:inline-flex;align-items:center;gap:7px;cursor:pointer;font-size:12.5px;font-weight:600;
+    color:var(--muted);background:var(--panel2);border-radius:9px;padding:5px 10px;user-select:none}
+  .newui-switch input{width:15px;height:15px;accent-color:var(--accent);cursor:pointer}
+  .newui-switch:has(input:checked){color:var(--accent)}
+  /* ===== New UI theme (opt-in via the header switch, body.new-ui) =====
+     Pure presentation: same elements, same IDs, same behaviour. */
+  body.new-ui{--radius:16px}
+  body.new-ui header{backdrop-filter:blur(10px);box-shadow:0 4px 24px rgba(0,0,0,.35)}
+  body.new-ui .brand{font-size:19px;letter-spacing:.2px}
+  body.new-ui .view-tabs{gap:4px;padding:5px;border-radius:14px}
+  body.new-ui .view-tab{font-size:15px;font-weight:700;padding:11px 22px;border-radius:11px}
+  body.new-ui .iconbtn{border-radius:11px;padding:9px 14px;font-size:13.5px}
+  body.new-ui .newui-switch{padding:8px 13px;border-radius:11px;font-size:13.5px}
+  body.new-ui .toolbar{gap:10px;margin:18px 0 12px}
+  body.new-ui .toolbar .search{border-radius:13px;padding:4px 6px}
+  body.new-ui .toolbar input,body.new-ui select{font-size:14.5px}
+  body.new-ui .chip{border-radius:999px;padding:7px 14px;font-size:13px}
+  body.new-ui .row,body.new-ui .thead{border-radius:12px}
+  body.new-ui .modal-card{border-radius:20px;box-shadow:0 24px 70px rgba(0,0,0,.55);padding:26px}
+  body.new-ui .ghost,body.new-ui .primary{border-radius:11px;padding:10px 18px;font-size:14px}
+  body.new-ui #downloadsView .dl-job{border-radius:16px;padding:18px 20px;margin-bottom:14px;
+    box-shadow:0 6px 22px rgba(0,0,0,.28);max-width:920px}
+  body.new-ui .dl-job .nm{font-size:15.5px}
+  body.new-ui .dl-job .meta{font-size:12.5px;margin-top:7px;gap:14px}
+  body.new-ui .dl-job .st{font-size:11.5px;padding:4px 11px;border-radius:999px}
+  body.new-ui .dl-job .x{border-radius:9px;padding:6px 12px;font-size:12.5px}
+  body.new-ui .dl-job .bar{height:11px;border-radius:6px;margin-top:12px}
+  body.new-ui .dl-toolbar{gap:10px;margin:20px 0 16px}
+  body.new-ui .tray .wrap{gap:10px}
+  body.new-ui .disc-card{border-radius:16px}
+  body.new-ui .set-preview{border-radius:12px;font-size:12px}
   .dl-job .x{background:none;border:1px solid var(--line);color:var(--muted);border-radius:6px;cursor:pointer;
     height:26px;padding:0 9px;font-size:11px;flex:none}
   .dl-job .x:hover{color:var(--danger);border-color:var(--danger-dim)}
@@ -430,6 +473,7 @@
     <div class="view-tabs">
       <button class="view-tab on" id="tabLibrary" data-view="library" data-i18n="tab_library">Library</button>
       <button class="view-tab" id="tabDiscover" data-view="discover" data-i18n="tab_discover">Discover</button>
+      <button class="view-tab" id="tabDownloads" data-view="downloads" data-i18n="tab_downloads">Downloads</button>
     </div>
     <div class="dots" id="dots"></div>
     <div class="spacer"></div>
@@ -437,6 +481,8 @@
       <button class="lang-btn" data-lang="en" aria-label="English">🇬🇧</button>
       <button class="lang-btn" data-lang="fr" aria-label="Français">🇫🇷</button>
     </div>
+    <label class="newui-switch" id="newUiSwitch" data-i18n-title="title_new_ui" title="Try the new, more modern interface (display only)">
+      <input type="checkbox" id="newUiToggle"/> <span>New UI</span></label>
     <button class="iconbtn" id="expandAll" data-i18n-title="title_expand_all" title="Expand / collapse all series">⊟ <span data-i18n="btn_groups">Groups</span></button>
     <button class="iconbtn" id="refresh" data-i18n-title="title_refresh" title="Re-fetch from providers">
       <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
@@ -497,6 +543,19 @@
   <div id="discoverBody"></div>
 </div>
 
+<div class="wrap" id="downloadsView" hidden>
+  <p class="modal-note" style="margin-top:14px" data-i18n="downloads_note">Downloads run on the server and keep going if you close this page. Removing an entry from the list keeps the file.</p>
+  <div class="dl-toolbar">
+    <button class="ghost" id="dlPauseAll" data-i18n="btn_pause_all">⏸ Pause all</button>
+    <button class="ghost" id="dlResumeAll" data-i18n="btn_resume_all">▶ Resume all</button>
+    <button class="ghost" id="dlClear" data-i18n="btn_clear_finished">Clear finished</button>
+    <div class="spacer"></div>
+    <label><span data-i18n="set_concurrency">Simultaneous downloads</span>
+      <input type="number" id="dlConcurrency" min="1" max="16" step="1"/></label>
+  </div>
+  <div id="dlList"></div>
+</div>
+
 <div class="tray" id="tray">
   <div class="wrap">
     <div class="info"><b id="selCount">0</b> <span data-i18n="selected">selected</span> <span id="selSize"></span></div>
@@ -529,6 +588,24 @@
           <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>
           <span id="dlFolderLabel">/</span><b class="chg" data-i18n="btn_change">Change…</b></button>
         <div class="fp-warn" id="dlFolderWarn" hidden></div>
+      </div>
+      <p class="modal-note" data-i18n="set_type_folders_note">Optional: one folder per content type. Downloads then go there automatically — movies to the movies folder, series, anime and documentaries to the series folder (one folder per show, one per season), audio files flat into the music folder. A type with no folder set keeps the behaviour above.</p>
+      <div class="set-folders">
+        <div class="cfg-row">
+          <label data-i18n="set_films_folder">Movies folder</label>
+          <button class="ghost dl-folder" id="dlFilmsFolderBtn" data-i18n-title="title_pick_folder" title="Choose the download folder">
+            <span id="dlFilmsFolderLabel">/</span><b class="chg" data-i18n="btn_change">Change…</b></button>
+        </div>
+        <div class="cfg-row">
+          <label data-i18n="set_series_folder">Series folder</label>
+          <button class="ghost dl-folder" id="dlSeriesFolderBtn" data-i18n-title="title_pick_folder" title="Choose the download folder">
+            <span id="dlSeriesFolderLabel">/</span><b class="chg" data-i18n="btn_change">Change…</b></button>
+        </div>
+        <div class="cfg-row">
+          <label data-i18n="set_music_folder">Music folder</label>
+          <button class="ghost dl-folder" id="dlMusicFolderBtn" data-i18n-title="title_pick_folder" title="Choose the download folder">
+            <span id="dlMusicFolderLabel">/</span><b class="chg" data-i18n="btn_change">Change…</b></button>
+        </div>
       </div>
       <label class="set-check"><input type="checkbox" id="dlOrganize"/> <span data-i18n="set_organize">Sort automatically into Movies / Series, one folder per title</span></label>
       <div id="dlOrganizeOpts">
@@ -638,20 +715,6 @@
   </div>
 </div>
 
-<div class="modal" id="downloadsModal" hidden>
-  <div class="modal-card dl-card">
-    <div class="modal-head"><b data-i18n="downloads_title">Downloads</b>
-      <button class="iconbtn" id="downloadsClose" data-i18n-title="title_close" title="Close">✕</button></div>
-    <p class="modal-note" data-i18n="downloads_note">Downloads run on the server and keep going if you close this page. Removing an entry from the list keeps the file.</p>
-    <div id="dlList"></div>
-    <div class="modal-actions">
-      <button class="ghost" id="dlClear" data-i18n="btn_clear_finished">Clear finished</button>
-      <div class="spacer"></div>
-      <button class="ghost" id="downloadsDone" data-i18n="btn_close">Close</button>
-    </div>
-  </div>
-</div>
-
 <div class="toast" id="toast"></div>
 <div class="busy" id="busy" hidden><div class="spinner"></div><div id="busyMsg"></div></div>
 
@@ -660,7 +723,8 @@ const $ = s => document.querySelector(s);
 let ALL = [], SELECTED = new Set(), AUTH = false;
 let CAPS = {};                 // provider -> [capabilities]
 let WATCH = {enabled:false, cleanup_minutes:0};   // JD2 watch-folder drop, in place of clipboard
-let DL = {enabled:false, locked:false, folder:null, persistent:null, organize:true, movies_dir:'Films', series_dir:'Series', jobs:[], timer:null};   // folder: null = not chosen yet
+let DL = {enabled:false, locked:false, folder:null, persistent:null, organize:true, movies_dir:'Films', series_dir:'Series',
+  films_folder:null, series_folder:null, music_folder:null, concurrency:2, jobs:[], timer:null};   // folder: null = not chosen yet
 let EXPANDED = new Set();      // open group keys
 let KEYIDS = {};               // group key -> [link ids] (rebuilt each render)
 const SEP = '§';
@@ -670,7 +734,8 @@ const KEY = () => localStorage.getItem('debridhub_key') || '';
 const I18N = {
   en: {
     tagline: 'link manifest → JDownloader2',
-    tab_library: 'Library', tab_discover: 'Discover',
+    tab_library: 'Library', tab_discover: 'Discover', tab_downloads: 'Downloads',
+    title_new_ui: 'Try the new, more modern interface (display only)',
     btn_groups: 'Groups', btn_refresh: 'Refresh', btn_extensions: 'Extensions',
     btn_keys: 'Keys', btn_debug: 'Debug',
     title_expand_all: 'Expand / collapse all series', title_refresh: 'Re-fetch from providers',
@@ -692,7 +757,16 @@ const I18N = {
     set_download_title: 'Direct download', set_download_folder: 'Download folder', btn_change: 'Change…',
     set_organize: 'Sort automatically into Movies / Series, one folder per title',
     set_movies_dir: 'Movies folder', set_series_dir: 'Series folder',
-    set_preview_movie: 'Title (Year)', set_preview_series: 'Show name', set_preview_episodes: 'episodes',
+    set_films_folder: 'Movies folder', set_series_folder: 'Series folder', set_music_folder: 'Music folder',
+    set_type_folders_note: 'Optional: one folder per content type. Downloads then go there automatically — movies to the movies folder, series, anime and documentaries to the series folder (one folder per show, one per season), audio files flat into the music folder. A type with no folder set keeps the behaviour above.',
+    set_concurrency: 'Simultaneous downloads', folder_not_set: 'Not set',
+    btn_pause_all: '⏸ Pause all', btn_resume_all: '▶ Resume all',
+    btn_pause_dl: 'Pause', btn_resume_dl: 'Resume', btn_retry_dl: 'Retry', btn_up_dl: '↑', btn_down_dl: '↓',
+    title_pause_dl: 'Pause (keeps the partial file, resume continues where it stopped)',
+    title_resume_dl: 'Resume the download', title_retry_dl: 'Start this download again',
+    title_up_dl: 'Move up in the queue', title_down_dl: 'Move down in the queue',
+    dl_paused: 'paused', dl_eta: 'ETA',
+    set_preview_movie: 'Title (Year)', set_preview_series: 'Show name', set_preview_episodes: 'episodes', set_preview_season: 'Season 01', set_preview_music: 'audio files, flat',
     set_preview_other: 'other files (zip, iso…)', toast_setting_saved: 'Setting saved',
     title_download_to: 'Download to {folder}', title_download_sorted: 'Download to {folder} (sorted into {movies} / {series})',
     btn_downloads: 'Downloads', title_downloads: 'Direct downloads to the server folder',
@@ -775,7 +849,8 @@ const I18N = {
   },
   fr: {
     tagline: 'liste des liens → JDownloader2',
-    tab_library: 'Bibliothèque', tab_discover: 'Découvrir',
+    tab_library: 'Bibliothèque', tab_discover: 'Découvrir', tab_downloads: 'Téléchargements',
+    title_new_ui: 'Essayer la nouvelle interface, plus moderne (affichage seulement)',
     btn_groups: 'Groupes', btn_refresh: 'Actualiser', btn_extensions: 'Extensions',
     btn_keys: 'Clés', btn_debug: 'Debug',
     title_expand_all: 'Déplier / replier toutes les séries', title_refresh: 'Recharger depuis les fournisseurs',
@@ -797,7 +872,16 @@ const I18N = {
     set_download_title: 'Téléchargement direct', set_download_folder: 'Dossier de téléchargement', btn_change: 'Changer…',
     set_organize: 'Classer automatiquement en Films / Séries, un dossier par titre',
     set_movies_dir: 'Dossier des films', set_series_dir: 'Dossier des séries',
-    set_preview_movie: 'Titre (Année)', set_preview_series: 'Nom de la série', set_preview_episodes: 'épisodes',
+    set_films_folder: 'Dossier Films', set_series_folder: 'Dossier Séries', set_music_folder: 'Dossier Musique',
+    set_type_folders_note: 'Optionnel : un dossier par type de contenu. Les téléchargements y vont alors automatiquement — les films dans le dossier Films, les séries, animés et documentaires dans le dossier Séries (un dossier par œuvre, un par saison), les fichiers audio à plat dans le dossier Musique. Un type sans dossier garde le comportement ci-dessus.',
+    set_concurrency: 'Téléchargements simultanés', folder_not_set: 'Non défini',
+    btn_pause_all: '⏸ Tout mettre en pause', btn_resume_all: '▶ Tout reprendre',
+    btn_pause_dl: 'Pause', btn_resume_dl: 'Reprendre', btn_retry_dl: 'Réessayer', btn_up_dl: '↑', btn_down_dl: '↓',
+    title_pause_dl: 'Mettre en pause (conserve le fichier partiel, la reprise continue où ça s\u2019était arrêté)',
+    title_resume_dl: 'Reprendre le téléchargement', title_retry_dl: 'Relancer ce téléchargement',
+    title_up_dl: 'Monter dans la file d\u2019attente', title_down_dl: 'Descendre dans la file d\u2019attente',
+    dl_paused: 'en pause', dl_eta: 'restant',
+    set_preview_movie: 'Titre (Année)', set_preview_series: 'Nom de la série', set_preview_episodes: 'épisodes', set_preview_season: 'Season 01', set_preview_music: 'fichiers audio, à plat',
     set_preview_other: 'autres fichiers (zip, iso…)', toast_setting_saved: 'Réglage enregistré',
     title_download_to: 'Télécharger dans {folder}', title_download_sorted: 'Télécharger dans {folder} (classé en {movies} / {series})',
     btn_downloads: 'Téléchargements', title_downloads: 'Téléchargements directs vers le dossier du serveur',
@@ -904,7 +988,7 @@ function setLang(lang){
   document.querySelectorAll('.lang-btn').forEach(b=>b.classList.toggle('on', b.dataset.lang===lang));
   if(typeof syncTrayButton==='function') syncTrayButton();
   if(typeof syncDownloadUi==='function') syncDownloadUi();
-  if(typeof renderDownloads==='function' && !$('#downloadsModal').hidden) renderDownloads();
+  if(typeof renderDownloads==='function' && typeof VIEW!=='undefined' && VIEW==='downloads') renderDownloads();
   if(typeof render==='function') render();
   if(typeof VIEW!=='undefined' && VIEW==='discover' && typeof DISCOVER_LOADED!=='undefined' && DISCOVER_LOADED){
     const q=$('#discoverQ') && $('#discoverQ').value.trim();
@@ -1404,12 +1488,24 @@ function syncDownloadUi(){
   $('#dlOrganizeOpts').hidden = !DL.organize;
   if(document.activeElement!==$('#dlMoviesDir')) $('#dlMoviesDir').value = DL.movies_dir;
   if(document.activeElement!==$('#dlSeriesDir')) $('#dlSeriesDir').value = DL.series_dir;
+  for(const [labelId, key] of [['#dlFilmsFolderLabel','films_folder'],['#dlSeriesFolderLabel','series_folder'],['#dlMusicFolderLabel','music_folder']]){
+    $(labelId).textContent = DL[key]!==null && DL[key]!==undefined ? folderLabel(DL[key]) : t('folder_not_set');
+  }
+  if(document.activeElement!==$('#dlConcurrency')) $('#dlConcurrency').value = DL.concurrency||2;
   const base = chosen ? DL.folder : '…';
-  $('#dlPreview').textContent = [
-    joinPath(base, DL.movies_dir, t('set_preview_movie'))+'/film.mkv',
-    joinPath(base, DL.series_dir, t('set_preview_series'))+'/'+t('set_preview_episodes')+'.mkv',
+  const lines = DL.films_folder!=null || DL.series_folder!=null || DL.music_folder!=null ? [
+    (DL.films_folder!=null ? joinPath(DL.films_folder, t('set_preview_movie'))+'/film.mkv'
+                           : joinPath(base, DL.movies_dir, t('set_preview_movie'))+'/film.mkv'),
+    (DL.series_folder!=null ? joinPath(DL.series_folder, t('set_preview_series'), t('set_preview_season'))+'/'+t('set_preview_episodes')+'.mkv'
+                            : joinPath(base, DL.series_dir, t('set_preview_series'), t('set_preview_season'))+'/'+t('set_preview_episodes')+'.mkv'),
+    ...(DL.music_folder!=null ? [joinPath(DL.music_folder, t('set_preview_music'))] : []),
     joinPath(base, t('set_preview_other')),
-  ].join('\n');
+  ] : [
+    joinPath(base, DL.movies_dir, t('set_preview_movie'))+'/film.mkv',
+    joinPath(base, DL.series_dir, t('set_preview_series'), t('set_preview_season'))+'/'+t('set_preview_episodes')+'.mkv',
+    joinPath(base, t('set_preview_other')),
+  ];
+  $('#dlPreview').textContent = lines.join('\n');
   const active = DL.jobs.filter(j=>ACTIVE_DL.has(j.status)).length;
   $('#dlCount').hidden = !active; $('#dlCount').textContent = active;
 }
@@ -1418,7 +1514,7 @@ function applyFolderState(d){
   if('locked' in d) DL.locked = !!d.locked;
   DL.folder = (d.folder===undefined) ? DL.folder : d.folder;
   DL.persistent = (d.persistent===undefined) ? null : d.persistent;
-  for(const k of ['organize','movies_dir','series_dir']) if(k in d) DL[k]=d[k];
+  for(const k of ['organize','movies_dir','series_dir','films_folder','series_folder','music_folder','concurrency']) if(k in d) DL[k]=d[k];
 }
 async function saveDlSetting(patch){
   try{
@@ -1429,6 +1525,8 @@ async function saveDlSetting(patch){
   syncDownloadUi();
 }
 $('#dlOrganize').onchange=e=>saveDlSetting({organize:e.target.checked});
+$('#dlConcurrency').onchange=e=>{ const v=parseInt(e.target.value,10);
+  if(v>=1 && v<=16 && v!==DL.concurrency) saveDlSetting({concurrency:v}); else e.target.value=DL.concurrency||2; };
 for(const [id,key] of [['#dlMoviesDir','movies_dir'],['#dlSeriesDir','series_dir']]){
   $(id).onchange=e=>{ const v=e.target.value.trim(); if(v && v!==DL[key]) saveDlSetting({[key]:v}); else e.target.value=DL[key]; };
   $(id).onkeydown=e=>{ if(e.key==='Enter') e.target.blur(); };
@@ -1439,14 +1537,15 @@ async function loadDownloads(){
   syncDownloadUi();
   if(DL.enabled) await pollDownloads();
 }
-async function setDlFolder(path){
+async function setDlFolder(path, target){
+  target = target || 'folder';
   try{
     const d=await api('/api/download-folder',{method:'PUT',headers:{'Content-Type':'application/json'},
-      body:JSON.stringify({folder:path||''})});
+      body:JSON.stringify({[target]:path||''})});
     applyFolderState(d);
   }catch(e){ if(e.message!=='unauthorized') toast(t('toast_folder_failed',{msg:e.message}),true); return false; }
   syncDownloadUi();
-  toast(t('toast_folder_set',{folder:folderLabel(DL.folder)}), DL.persistent===false);
+  toast(t('toast_folder_set',{folder:folderLabel(DL[target])}), target==='folder' && DL.persistent===false);
   return true;
 }
 
@@ -1474,9 +1573,12 @@ async function fpNavigate(path){
   $('#fpList').innerHTML = up + (items || `<div class="fp-empty">${esc(t('folder_empty'))}</div>`);
   return true;
 }
-async function openFolderPicker(){
+let FP_TARGET = 'folder';   // which DL field the picker is currently serving
+async function openFolderPicker(target){
+  FP_TARGET = target || 'folder';
   $('#fpNewName').value='';
-  if(!(await fpNavigate(DL.folder||'')) && !(await fpNavigate(''))) return;
+  const start = DL[FP_TARGET]!=null ? DL[FP_TARGET] : (DL.folder||'');
+  if(!(await fpNavigate(start)) && !(await fpNavigate(''))) return;
   $('#folderModal').hidden=false;
 }
 function closeFolderPicker(){ $('#folderModal').hidden=true; FP_THEN=null; }
@@ -1495,21 +1597,24 @@ $('#fpCreate').onclick=fpCreate;
 $('#fpNewName').onkeydown=e=>{ if(e.key==='Enter') fpCreate(); };
 let FP_THEN = null;   // action to run once a folder is chosen (e.g. the pending download)
 $('#folderUse').onclick=async()=>{
-  if(!(await setDlFolder(FP.path))) return;
+  if(!(await setDlFolder(FP.path, FP_TARGET))) return;
   const then=FP_THEN;
   closeFolderPicker();
   if(then) then();
 };
 $('#folderClose').onclick=closeFolderPicker; $('#folderCancel').onclick=closeFolderPicker;
 $('#folderModal').onclick=e=>{ if(e.target===$('#folderModal')) closeFolderPicker(); };
-$('#dlFolderBtn').onclick=()=>openFolderPicker();
+$('#dlFolderBtn').onclick=()=>openFolderPicker('folder');
+$('#dlFilmsFolderBtn').onclick=()=>openFolderPicker('films_folder');
+$('#dlSeriesFolderBtn').onclick=()=>openFolderPicker('series_folder');
+$('#dlMusicFolderBtn').onclick=()=>openFolderPicker('music_folder');
 
 /* Start downloads */
 $('#dlStart').onclick=async()=>{
   const ids=[...SELECTED]; if(!ids.length) return;
-  if(DL.folder===null){
+  if(DL.folder===null && DL.films_folder==null && DL.series_folder==null && DL.music_folder==null){
     toast(t('toast_choose_folder_first'));
-    await openFolderPicker();
+    await openFolderPicker('folder');
     FP_THEN=()=>$('#dlStart').click();
     return;
   }
@@ -1542,9 +1647,16 @@ async function pollDownloads(){
     }
   }
   syncDownloadUi();
-  if(!$('#downloadsModal').hidden) renderDownloads();
+  if(typeof VIEW!=='undefined' && VIEW==='downloads') renderDownloads();
   const active=DL.jobs.some(j=>ACTIVE_DL.has(j.status));
-  if(active || !$('#downloadsModal').hidden) DL.timer=setTimeout(pollDownloads, active?1500:5000);
+  if(active || (typeof VIEW!=='undefined' && VIEW==='downloads')) DL.timer=setTimeout(pollDownloads, active?1500:5000);
+}
+function fmtEta(sec){
+  if(sec==null || !isFinite(sec)) return '';
+  sec=Math.round(sec);
+  if(sec<60) return sec+'s';
+  if(sec<3600) return Math.floor(sec/60)+'m'+String(sec%60).padStart(2,'0')+'s';
+  return Math.floor(sec/3600)+'h'+String(Math.floor(sec%3600/60)).padStart(2,'0')+'m';
 }
 function renderDownloads(){
   if(!DL.jobs.length){ $('#dlList').innerHTML=`<div class="fp-empty">${t('downloads_empty')}</div>`; return; }
@@ -1552,46 +1664,69 @@ function renderDownloads(){
     const pct = j.size ? Math.min(100, j.downloaded/j.size*100) : (j.status==='done'?100:0);
     const indet = j.status==='downloading' && !j.size;
     const prog = j.size ? `${human(j.downloaded)} / ${human(j.size)} · ${pct.toFixed(0)}%` : (j.downloaded?human(j.downloaded):'');
-    const act = ACTIVE_DL.has(j.status)
-      ? `<button class="x" data-cancel="${esc(j.id)}" title="${esc(t('title_cancel_dl'))}">${esc(t('btn_cancel_dl'))}</button>`
-      : (j.status==='done'
-          ? `<button class="x" data-delfile="${esc(j.id)}" title="${esc(t('title_delete_file'))}">🗑 ${esc(t('btn_delete_file'))}</button>` : '')
-        + `<button class="x" data-remove="${esc(j.id)}" title="${esc(t('title_remove_dl'))}">${esc(t('btn_remove_dl'))}</button>`;
+    const eta = j.status==='downloading' && j.eta_seconds!=null ? fmtEta(j.eta_seconds) : '';
+    let act = '';
+    if(j.status==='downloading') act += `<button class="x act" data-pause="${esc(j.id)}" title="${esc(t('title_pause_dl'))}">${esc(t('btn_pause_dl'))}</button>`;
+    if(j.status==='queued') act += `<button class="x act" data-pause="${esc(j.id)}" title="${esc(t('title_pause_dl'))}">${esc(t('btn_pause_dl'))}</button>`
+      + `<button class="x act" data-moveup="${esc(j.id)}" title="${esc(t('title_up_dl'))}">${esc(t('btn_up_dl'))}</button>`
+      + `<button class="x act" data-movedown="${esc(j.id)}" title="${esc(t('title_down_dl'))}">${esc(t('btn_down_dl'))}</button>`;
+    if(j.status==='paused' && j.resumable!==false) act += `<button class="x act" data-resume="${esc(j.id)}" title="${esc(t('title_resume_dl'))}">${esc(t('btn_resume_dl'))}</button>`;
+    if(j.status==='error' || j.status==='cancelled') act += `<button class="x act" data-retry="${esc(j.id)}" title="${esc(t('title_retry_dl'))}">${esc(t('btn_retry_dl'))}</button>`;
+    if(ACTIVE_DL.has(j.status) || j.status==='paused')
+      act += `<button class="x" data-cancel="${esc(j.id)}" title="${esc(t('title_cancel_dl'))}">${esc(t('btn_cancel_dl'))}</button>`;
+    if(!ACTIVE_DL.has(j.status)){
+      if(j.status==='done') act += `<button class="x" data-delfile="${esc(j.id)}" title="${esc(t('title_delete_file'))}">🗑 ${esc(t('btn_delete_file'))}</button>`;
+      act += `<button class="x" data-remove="${esc(j.id)}" title="${esc(t('title_remove_dl'))}">${esc(t('btn_remove_dl'))}</button>`;
+    }
     return `<div class="dl-job">
       <div class="top"><span class="st ${esc(j.status)}">${esc(t('dl_'+j.status))}</span>
         <span class="nm" title="${esc(j.name)}">${esc(j.name||'…')}</span>${act}</div>
       <div class="meta"><span>📁 ${esc(folderLabel(j.folder))}</span>${prog?`<span>${esc(prog)}</span>`:''}
         ${j.status==='downloading'&&j.speed?`<span>${esc(human(j.speed))}/s</span>`:''}
+        ${eta?`<span>${esc(t('dl_eta'))} ~${esc(eta)}</span>`:''}
         ${j.error?`<span class="err">${esc(j.error)}</span>`:''}</div>
-      ${ACTIVE_DL.has(j.status)||j.status==='done'?`<div class="bar${indet?' indet':''}"><i style="width:${pct}%"></i></div>`:''}
+      ${ACTIVE_DL.has(j.status)||j.status==='done'||j.status==='paused'?`<div class="bar${indet?' indet':''}"><i style="width:${pct}%"></i></div>`:''}
     </div>`;
   }).join('');
 }
-$('#dlList').onclick=async e=>{
-  const c=e.target.closest('[data-cancel]'), r=e.target.closest('[data-remove]'), f=e.target.closest('[data-delfile]');
-  try{
-    if(c) await api('/api/downloads/'+encodeURIComponent(c.dataset.cancel)+'/cancel',{method:'POST'});
-    else if(f){
-      const job=DL.jobs.find(j=>j.id===f.dataset.delfile)||{};
-      if(!confirm(t('confirm_delete_file',{name:job.name||'', folder:folderLabel(job.folder)}))) return;
-      await api('/api/downloads/'+encodeURIComponent(f.dataset.delfile)+'?delete_file=true',{method:'DELETE'});
-      toast(t('toast_file_deleted',{name:job.name||''}));
-    }
-    else if(r) await api('/api/downloads/'+encodeURIComponent(r.dataset.remove),{method:'DELETE'});
-    else return;
-  }catch(err){ if(err.message!=='unauthorized') toast(t('toast_failed',{msg:err.message}),true); }
+async function dlAction(path, opts){
+  try{ await api(path, Object.assign({method:'POST'}, opts||{})); }
+  catch(err){ if(err.message!=='unauthorized') toast(t('toast_failed',{msg:err.message}),true); }
   await pollDownloads();
+}
+$('#dlList').onclick=async e=>{
+  const q=s=>e.target.closest(s);
+  const c=q('[data-cancel]'), r=q('[data-remove]'), f=q('[data-delfile]'),
+        p=q('[data-pause]'), rs=q('[data-resume]'), rt=q('[data-retry]'),
+        up=q('[data-moveup]'), dn=q('[data-movedown]');
+  if(c) await dlAction('/api/downloads/'+encodeURIComponent(c.dataset.cancel)+'/cancel');
+  else if(p) await dlAction('/api/downloads/'+encodeURIComponent(p.dataset.pause)+'/pause');
+  else if(rs) await dlAction('/api/downloads/'+encodeURIComponent(rs.dataset.resume)+'/resume');
+  else if(rt) await dlAction('/api/downloads/'+encodeURIComponent(rt.dataset.retry)+'/retry');
+  else if(up) await dlAction('/api/downloads/'+encodeURIComponent(up.dataset.moveup)+'/move',
+    {headers:{'Content-Type':'application/json'}, body:JSON.stringify({direction:'up'})});
+  else if(dn) await dlAction('/api/downloads/'+encodeURIComponent(dn.dataset.movedown)+'/move',
+    {headers:{'Content-Type':'application/json'}, body:JSON.stringify({direction:'down'})});
+  else if(f){
+    const job=DL.jobs.find(j=>j.id===f.dataset.delfile)||{};
+    if(!confirm(t('confirm_delete_file',{name:job.name||'', folder:folderLabel(job.folder)}))) return;
+    try{ await api('/api/downloads/'+encodeURIComponent(f.dataset.delfile)+'?delete_file=true',{method:'DELETE'});
+      toast(t('toast_file_deleted',{name:job.name||''}));
+    }catch(err){ if(err.message!=='unauthorized') toast(t('toast_failed',{msg:err.message}),true); }
+    await pollDownloads();
+  }
+  else if(r){ try{ await api('/api/downloads/'+encodeURIComponent(r.dataset.remove),{method:'DELETE'}); }catch(err){}
+    await pollDownloads(); }
 };
 $('#dlClear').onclick=async()=>{
   try{ await api('/api/downloads/clear',{method:'POST'}); }catch(e){}
   await pollDownloads();
 };
-function openDownloads(){ $('#downloadsModal').hidden=false; renderDownloads(); pollDownloads(); }
-function closeDownloads(){ $('#downloadsModal').hidden=true; }
+$('#dlPauseAll').onclick=()=>dlAction('/api/downloads/pause-all');
+$('#dlResumeAll').onclick=()=>dlAction('/api/downloads/resume-all');
+function openDownloads(){ setView('downloads'); renderDownloads(); pollDownloads(); }
 $('#downloadsBtn').onclick=openDownloads;
-$('#downloadsClose').onclick=closeDownloads; $('#downloadsDone').onclick=closeDownloads;
-$('#downloadsModal').onclick=e=>{ if(e.target===$('#downloadsModal')) closeDownloads(); };
-document.addEventListener('keydown',e=>{ if(e.key==='Escape'){ closeFolderPicker(); closeDownloads(); } });
+document.addEventListener('keydown',e=>{ if(e.key==='Escape'){ closeFolderPicker(); } });
 
 /* Expand / collapse every group */
 $('#expandAll').onclick=()=>{
@@ -1795,8 +1930,10 @@ function setView(v){
   VIEW=v;
   $('#libraryView').hidden = v!=='library';
   $('#discoverView').hidden = v!=='discover';
+  $('#downloadsView').hidden = v!=='downloads';
   document.querySelectorAll('.view-tab').forEach(b=>b.classList.toggle('on', b.dataset.view===v));
   if(v==='library'){ updateTray(); if(switchedToLibrary) loadLinks(true); }
+  else if(v==='downloads'){ $('#tray').classList.remove('show'); renderDownloads(); pollDownloads(); }
   else{ $('#tray').classList.remove('show'); if(!DISCOVER_LOADED){ DISCOVER_LOADED=true; loadDiscoverSections(); } }
 }
 document.querySelectorAll('.view-tab').forEach(b=>b.onclick=()=>setView(b.dataset.view));
@@ -2123,8 +2260,21 @@ document.addEventListener('keydown', e=>{
   if(e.key==='Escape'){ closeDetail(); closeAddons(); closeAddResult(); }
 });
 
+/* New UI switch: opt-in modern theme, persisted, off by default. */
+function applyNewUi(){
+  const on = localStorage.getItem('debridhub_new_ui')==='1';
+  document.body.classList.toggle('new-ui', on);
+  const tg=$('#newUiToggle'); if(tg) tg.checked=on;
+}
+$('#newUiToggle').onchange=e=>{
+  localStorage.setItem('debridhub_new_ui', e.target.checked?'1':'0');
+  applyNewUi();
+};
+applyNewUi();
+
 (async()=>{
   applyI18n();
+  applyNewUi();
   document.querySelectorAll('.lang-btn').forEach(b=>{
     b.classList.toggle('on', b.dataset.lang===LANG);
     b.onclick=()=>setLang(b.dataset.lang);

@@ -8,7 +8,8 @@ const FIXTURE = path.join(__dirname, 'fixtures', 'mock_links.json');
 async function run() {
   const suite = new Suite('Settings: download folder + auto-sort');
   const data = JSON.parse(fs.readFileSync(FIXTURE, 'utf8'));
-  const state = { enabled: true, locked: false, folder: 'downloads', persistent: true, organize: true, movies_dir: 'Films', series_dir: 'Series' };
+  const state = { enabled: true, locked: false, folder: 'downloads', persistent: true, organize: true, movies_dir: 'Films', series_dir: 'Series',
+    films_folder: null, series_folder: null, music_folder: null, concurrency: 2 };
   const puts = [];
 
   function fakeFetch(reqPath, opts = {}) {
@@ -64,6 +65,20 @@ async function run() {
   q('#dlFolderBtn').click();
   await waitFor(() => !q('#folderModal').hidden).catch(() => {});
   suite.assert('Change… opens the folder picker', !q('#folderModal').hidden);
+  q('#folderCancel').click();
+  await waitFor(() => q('#folderModal').hidden);
+
+  // Per-type folders: one picker per type, unset by default.
+  suite.assert('per-type folder buttons exist', !!q('#dlFilmsFolderBtn') && !!q('#dlSeriesFolderBtn') && !!q('#dlMusicFolderBtn'));
+  suite.assert('per-type folders start unset', q('#dlSeriesFolderLabel').textContent === 'Not set'
+    && q('#dlFilmsFolderLabel').textContent === 'Not set');
+  q('#dlSeriesFolderBtn').click();
+  await waitFor(() => !q('#folderModal').hidden).catch(() => {});
+  suite.assert('series folder button opens the picker', !q('#folderModal').hidden);
+  q('#folderUse').click();
+  await waitFor(() => puts.some(p => 'series_folder' in p));
+  suite.assert('using the picker saves series_folder (not the main folder)',
+    puts.some(p => 'series_folder' in p) && !puts.slice(-1)[0].folder);
 
   window.close();
   return suite.report();

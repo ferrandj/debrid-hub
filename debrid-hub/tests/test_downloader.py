@@ -13,9 +13,12 @@ from debrid_hub.downloader import (
     DownloadManager,
     FolderError,
     classify,
+    classify_type,
+    episode_info,
     filename_from_response,
     resolve_child,
     is_persistent,
+    load_prefs,
     load_saved_folder,
     mount_points,
     save_folder,
@@ -333,13 +336,13 @@ class TestClassify:
     @pytest.mark.parametrize(
         "name,expected",
         [
-            ("Pioneer.One.S01E01.1080p.WEB-DL.mkv", ["Series", "Pioneer One"]),
-            ("Show.1x05.avi", ["Series", "Show"]),
-            ("Show Name Season 2 Episode 3.mp4", ["Series", "Show Name"]),
-            ("Show.Name.2019.S01E01.mkv", ["Series", "Show Name"]),
-            ("from.s02e03.mkv", ["Series", "From"]),
-            ("Breaking.Bad.S03.COMPLETE.1080p.mkv", ["Series", "Breaking Bad"]),
-            ("Show.S01E01.FRENCH.srt", ["Series", "Show"]),
+            ("Pioneer.One.S01E01.1080p.WEB-DL.mkv", ["Series", "Pioneer One", "Season 01"]),
+            ("Show.1x05.avi", ["Series", "Show", "Season 01"]),
+            ("Show Name Season 2 Episode 3.mp4", ["Series", "Show Name", "Season 02"]),
+            ("Show.Name.2019.S01E01.mkv", ["Series", "Show Name", "Season 01"]),
+            ("from.s02e03.mkv", ["Series", "From", "Season 02"]),
+            ("Breaking.Bad.S03.COMPLETE.1080p.mkv", ["Series", "Breaking Bad", "Season 03"]),
+            ("Show.S01E01.FRENCH.srt", ["Series", "Show", "Season 01"]),
             ("Big.Buck.Bunny.2160p.HDR.mkv", ["Films", "Big Buck Bunny"]),
             ("Blade.Runner.2049.2017.1080p.BluRay.x264.mkv", ["Films", "Blade Runner 2049 (2017)"]),
             ("2001.A.Space.Odyssey.1968.REMUX.mkv", ["Films", "2001 A Space Odyssey (1968)"]),
@@ -389,12 +392,312 @@ class TestOrganizeApi:
                 links["ubuntu-24.04.2-desktop-amd64.iso"],
             ]
             jobs = client.post("/api/downloads", json={"ids": ids, "folder": ""}).json()["jobs"]
-            assert [j["folder"] for j in jobs] == ["Films/Big Buck Bunny", "Series/PIONEER ONE", "Series/PIONEER ONE", ""]
+            assert [j["folder"] for j in jobs] == [
+                "Films/Big Buck Bunny",
+                "Series/PIONEER ONE/Season 01",
+                "Series/PIONEER ONE/Season 02",
+                "",
+            ]
             for _ in range(300):
                 if all(j["status"] == "done" for j in client.get("/api/downloads").json()["jobs"]):
                     break
                 time.sleep(0.01)
         assert (root / "Films" / "Big Buck Bunny" / "Big.Buck.Bunny.2160p.HDR.mkv").exists()
-        assert (root / "Series" / "PIONEER ONE" / "Pioneer.One.S01E01.1080p.WEB-DL.mkv").exists()
-        assert (root / "Series" / "PIONEER ONE" / "Pioneer.One.S02E01.1080p.WEB-DL.mkv").exists()
+        assert (root / "Series" / "PIONEER ONE" / "Season 01" / "Pioneer.One.S01E01.1080p.WEB-DL.mkv").exists()
+        assert (root / "Series" / "PIONEER ONE" / "Season 02" / "Pioneer.One.S02E01.1080p.WEB-DL.mkv").exists()
         assert (root / "ubuntu-24.04.2-desktop-amd64.iso").exists()
+
+
+# ---------------------------------------------------------------------------
+# Per-type routing, seasons, pause/resume, queue controls, persistence
+# ---------------------------------------------------------------------------
+
+
+class TestClassifyType:
+    @pytest.mark.parametrize(
+        "name,expected",
+        [
+            ("Pioneer.One.S01E02.1080p.mkv", ("series", ["Pioneer One", "Season 01"])),
+            ("Show.2x03.avi", ("series", ["Show", "Season 02"])),
+            ("Show Season 3 Episode 1.mp4", ("series", ["Show", "Season 03"])),
+            ("Breaking.Bad.S03.COMPLETE.mkv", ("series", ["Breaking Bad", "Season 03"])),
+            ("Big.Buck.Bunny.2160p.mkv", ("movie", ["Big Buck Bunny"])),
+            ("Artist - Song.mp3", ("music", [])),
+            ("Album.flac", ("music", [])),
+            ("ubuntu-24.04.2.iso", ("other", [])),
+        ],
+    )
+    def test_classify_type(self, name, expected):
+        assert classify_type(name) == expected
+
+    def test_episode_info_extracts_season(self):
+        assert episode_info("Pioneer.One.S01E02.mkv") == ("Pioneer One", 1)
+        assert episode_info("Show.2x03.avi") == ("Show", 2)
+        assert episode_info("Show.S04.COMPLETE.mkv") == ("Show", 4)
+        assert episode_info("Inception.mkv") is None
+
+
+def _range_transport(record: dict, gate: asyncio.Event | None = None, honor_range: bool = True):
+    """Serves PAYLOAD; the first (non-Range) response trickles one chunk
+    then blocks on `gate` (if given). Range requests get the remainder
+    with a 206 when `honor_range`, else a plain 200 with the full body."""
+
+    class Trickle(httpx.AsyncByteStream):
+        async def __aiter__(self):
+            yield PAYLOAD[:300_000]   # >= the 256 KiB aiter_bytes chunk, so it lands at once
+            if gate is not None:
+                await gate.wait()
+            yield PAYLOAD[300_000:]
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        rng = request.headers.get("range")
+        record.setdefault("ranges", []).append(rng)
+        if rng and honor_range:
+            start = int(rng.removeprefix("bytes=").rstrip("-"))
+            body = PAYLOAD[start:]
+            return httpx.Response(206, headers={"content-length": str(len(body))}, content=body)
+        if rng and not honor_range:
+            return httpx.Response(200, headers={"content-length": str(len(PAYLOAD))}, content=PAYLOAD)
+        return httpx.Response(
+            200, headers={"content-length": str(len(PAYLOAD))}, stream=Trickle()
+        )
+
+    return httpx.MockTransport(handler)
+
+
+async def _wait_status(mgr: DownloadManager, job_id: str, status: str):
+    for _ in range(300):
+        if mgr.get(job_id).status == status:
+            return
+        await asyncio.sleep(0.01)
+    raise AssertionError(f"job did not reach {status}: {mgr.get(job_id).status}")
+
+
+class TestPauseResume:
+    async def test_pause_keeps_part_and_resume_uses_range(self, tmp_path):
+        gate = asyncio.Event()
+        record: dict = {}
+        mgr = DownloadManager(
+            str(tmp_path), client=httpx.AsyncClient(transport=_range_transport(record, gate))
+        )
+        job = mgr.enqueue("https://cdn.example/f.mkv", "", "Film.mkv")
+        for _ in range(200):
+            if mgr.get(job.id).downloaded:
+                break
+            await asyncio.sleep(0.01)
+        assert await mgr.pause(job.id)
+        assert mgr.get(job.id).status == "paused"
+        part = tmp_path / "Film.mkv.part"
+        assert part.exists() and part.stat().st_size == 262_144
+        assert mgr.get(job.id).downloaded == 262_144
+
+        assert mgr.resume(job.id)
+        await _wait_status(mgr, job.id, "done")
+        assert record["ranges"][-1] == "bytes=262144-"
+        assert (tmp_path / "Film.mkv").read_bytes() == PAYLOAD
+        await mgr.aclose()
+
+    async def test_resume_restarts_cleanly_when_range_ignored(self, tmp_path):
+        gate = asyncio.Event()
+        record: dict = {}
+        mgr = DownloadManager(
+            str(tmp_path),
+            client=httpx.AsyncClient(transport=_range_transport(record, gate, honor_range=False)),
+        )
+        job = mgr.enqueue("https://cdn.example/f.mkv", "", "Film.mkv")
+        for _ in range(200):
+            if mgr.get(job.id).downloaded:
+                break
+            await asyncio.sleep(0.01)
+        await mgr.pause(job.id)
+        assert mgr.resume(job.id)
+        await _wait_status(mgr, job.id, "done")
+        # Full body re-written from scratch, not appended to the .part.
+        assert (tmp_path / "Film.mkv").read_bytes() == PAYLOAD
+        await mgr.aclose()
+
+    async def test_eta_only_while_downloading(self, tmp_path):
+        mgr = DownloadManager(str(tmp_path), client=httpx.AsyncClient(transport=_transport()))
+        job = mgr.enqueue("https://cdn.example/f.mkv", "", "Film.mkv")
+        job.status, job.size, job.downloaded, job.speed = "downloading", 1000, 500, 100.0
+        assert job.to_dict()["eta_seconds"] == 5
+        job.status = "paused"
+        assert job.to_dict()["eta_seconds"] is None
+        await mgr.aclose()
+
+
+class TestQueueControls:
+    async def test_move_changes_start_order_and_concurrency_is_live(self, tmp_path):
+        gate = asyncio.Event()
+        record: dict = {}
+        mgr = DownloadManager(
+            str(tmp_path), concurrency=1,
+            client=httpx.AsyncClient(transport=_range_transport(record, gate)),
+        )
+        j1 = mgr.enqueue("https://cdn.example/1.mkv", "", "One.mkv")
+        j2 = mgr.enqueue("https://cdn.example/2.mkv", "", "Two.mkv")
+        j3 = mgr.enqueue("https://cdn.example/3.mkv", "", "Three.mkv")
+        await _wait_status(mgr, j1.id, "downloading")
+        assert [j["id"] for j in mgr.jobs()] == [j1.id, j2.id, j3.id]
+        assert mgr.move(j3.id, "up")
+        assert [j["id"] for j in mgr.jobs()] == [j1.id, j3.id, j2.id]
+        assert not mgr.move(j1.id, "up")          # already at the front
+        assert mgr.move(j3.id, "down")            # back again
+        assert mgr.move(j3.id, "up")
+        # Freeing the slot starts the new front of the queue (j3), not j2.
+        await mgr.cancel(j1.id)
+        await _wait_status(mgr, j3.id, "downloading")
+        assert mgr.get(j2.id).status == "queued"
+        # Concurrency is adjustable live: a second slot starts j2 too.
+        assert mgr.set_concurrency(2) == 2
+        await _wait_status(mgr, j2.id, "downloading")
+        gate.set()
+        await _wait_status(mgr, j2.id, "done")
+        await _wait_status(mgr, j3.id, "done")
+        await mgr.aclose()
+
+    async def test_pause_all_resume_all(self, tmp_path):
+        gate = asyncio.Event()
+        record: dict = {}
+        mgr = DownloadManager(
+            str(tmp_path), concurrency=1,
+            client=httpx.AsyncClient(transport=_range_transport(record, gate)),
+        )
+        j1 = mgr.enqueue("https://cdn.example/1.mkv", "", "One.mkv")
+        j2 = mgr.enqueue("https://cdn.example/2.mkv", "", "Two.mkv")
+        await _wait_status(mgr, j1.id, "downloading")
+        assert await mgr.pause_all() == 2
+        assert {mgr.get(j.id).status for j in (j1, j2)} == {"paused"}
+        assert mgr.resume_all() == 2
+        gate.set()
+        await _wait_status(mgr, j1.id, "done")
+        await _wait_status(mgr, j2.id, "done")
+        await mgr.aclose()
+
+    async def test_retry_after_error(self, tmp_path):
+        state = {"fail": True}
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            if state["fail"]:
+                return httpx.Response(403, content=b"no")
+            return httpx.Response(200, headers={"content-length": str(len(PAYLOAD))}, content=PAYLOAD)
+
+        mgr = DownloadManager(str(tmp_path), client=httpx.AsyncClient(transport=httpx.MockTransport(handler)))
+        job = mgr.enqueue("https://cdn.example/f.mkv", "", "Film.mkv")
+        await _wait_status(mgr, job.id, "error")
+        state["fail"] = False
+        assert mgr.retry(job.id)
+        await _wait_status(mgr, job.id, "done")
+        assert (tmp_path / "Film.mkv").read_bytes() == PAYLOAD
+        assert not mgr.retry(job.id)             # a done job can't be retried
+        await mgr.aclose()
+
+
+class TestPerTypeRouting:
+    async def test_manager_routes_by_type(self, tmp_path):
+        route = {
+            "films_folder": "FilmsLib",
+            "series_folder": "SeriesLib",
+            "music_folder": "MusicLib",
+            "fallback_folder": "Inbox",
+        }
+        mgr = DownloadManager(str(tmp_path), client=httpx.AsyncClient(transport=_transport()))
+        cases = [
+            ("Big.Buck.Bunny.2160p.HDR.mkv", "FilmsLib/Big Buck Bunny"),
+            ("Pioneer.One.S02E03.1080p.mkv", "SeriesLib/Pioneer One/Season 02"),
+            ("Artist - Song.flac", "MusicLib"),
+            ("ubuntu-24.04.2.iso", "Inbox"),
+        ]
+        jobs = [mgr.enqueue("https://cdn.example/x", "", name, route=route) for name, _ in cases]
+        assert [j.folder for j in jobs] == [folder for _, folder in cases]
+        for j in jobs:
+            await _wait_status(mgr, j.id, "done")
+        assert (tmp_path / "SeriesLib" / "Pioneer One" / "Season 02" / "Pioneer.One.S02E03.1080p.mkv").exists()
+        assert (tmp_path / "MusicLib" / "Artist - Song.flac").exists()
+        await mgr.aclose()
+
+    def test_api_routes_by_type_and_persists_settings(self, data_dir, tmp_path):
+        root = tmp_path / "dl"
+        for d in ("FilmsLib", "SeriesLib", "MusicLib"):
+            (root / d).mkdir(parents=True)
+        with app_client(data_dir=data_dir, enable_mock=True, download_dir=str(root)) as client:
+            client.app.state.downloads._client = httpx.AsyncClient(transport=_transport())
+            r = client.put("/api/download-folder", json={"films_folder": "FilmsLib"}).json()
+            assert r["films_folder"] == "FilmsLib"
+            assert client.put("/api/download-folder", json={"series_folder": "Nope"}).status_code == 400
+            client.put("/api/download-folder", json={"series_folder": "SeriesLib", "music_folder": "MusicLib"})
+            body = client.get("/api/download-folder").json()
+            assert (body["films_folder"], body["series_folder"], body["music_folder"]) == (
+                "FilmsLib", "SeriesLib", "MusicLib")
+            prefs = load_prefs(data_dir)
+            assert prefs["films_folder"] == "FilmsLib" and prefs["series_folder"] == "SeriesLib"
+            # Concurrency: validated, applied live, persisted.
+            assert client.put("/api/download-folder", json={"concurrency": 0}).status_code == 400
+            assert client.put("/api/download-folder", json={"concurrency": 4}).json()["concurrency"] == 4
+            assert load_prefs(data_dir)["concurrency"] == 4
+
+            links = {l["name"]: l["id"] for l in client.get("/api/links").json()["links"]}
+            ids = [links["Big.Buck.Bunny.2160p.HDR.mkv"], links["Pioneer.One.S02E01.1080p.WEB-DL.mkv"]]
+            jobs = client.post("/api/downloads", json={"ids": ids}).json()["jobs"]
+            assert [j["folder"] for j in jobs] == [
+                "FilmsLib/Big Buck Bunny", "SeriesLib/Pioneer One/Season 02"]
+            for _ in range(300):
+                if all(j["status"] == "done" for j in client.get("/api/downloads").json()["jobs"]):
+                    break
+                time.sleep(0.01)
+        assert (root / "FilmsLib" / "Big Buck Bunny" / "Big.Buck.Bunny.2160p.HDR.mkv").exists()
+        assert (root / "SeriesLib" / "Pioneer One" / "Season 02" / "Pioneer.One.S02E01.1080p.WEB-DL.mkv").exists()
+
+    def test_api_control_routes_404(self, data_dir, tmp_path):
+        with app_client(data_dir=data_dir, download_dir=str(tmp_path)) as client:
+            assert client.post("/api/downloads/nope/pause").status_code == 404
+            assert client.post("/api/downloads/nope/resume").status_code == 404
+            assert client.post("/api/downloads/nope/retry").status_code == 404
+            assert client.post("/api/downloads/nope/move", json={"direction": "up"}).status_code == 404
+            assert client.post("/api/downloads/pause-all").json() == {"ok": True, "paused": 0}
+            assert client.post("/api/downloads/resume-all").json() == {"ok": True, "resumed": 0}
+
+
+class TestPersistence:
+    async def test_jobs_restored_paused_after_restart_and_resumable(self, tmp_path):
+        data = str(tmp_path / "data")
+        root = str(tmp_path / "dl")
+        gate = asyncio.Event()
+        record: dict = {}
+        mgr = DownloadManager(
+            root, data_dir=data,
+            client=httpx.AsyncClient(transport=_range_transport(record, gate)),
+        )
+        job = mgr.enqueue("https://cdn.example/secret-token-url/f.mkv", "", "Film.mkv")
+        for _ in range(200):
+            if mgr.get(job.id).downloaded:
+                break
+            await asyncio.sleep(0.01)
+        await mgr.pause(job.id)
+        await mgr.aclose()
+
+        # The URL is account-bound: it must not sit in cleartext on disk.
+        enc = (tmp_path / "data" / "downloads.enc").read_bytes()
+        assert b"secret-token-url" not in enc
+
+        record2: dict = {}
+        mgr2 = DownloadManager(
+            root, data_dir=data,
+            client=httpx.AsyncClient(transport=_range_transport(record2)),
+        )
+        restored = mgr2.get(job.id)
+        assert restored is not None and restored.status == "paused"
+        assert restored.downloaded == 262_144 and restored.resumable
+        assert "url" not in restored.to_dict()
+        assert mgr2.resume(job.id)
+        await _wait_status(mgr2, job.id, "done")
+        assert record2["ranges"][-1] == "bytes=262144-"
+        from pathlib import Path
+
+        assert (Path(root) / "Film.mkv").read_bytes() == PAYLOAD
+        # Removing the job removes its persisted entry too.
+        assert mgr2.remove(job.id)
+        mgr3 = DownloadManager(root, data_dir=data, client=httpx.AsyncClient(transport=_transport()))
+        assert mgr3.get(job.id) is None
+        await mgr2.aclose()
+        await mgr3.aclose()
