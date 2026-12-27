@@ -6,7 +6,7 @@ import pytest
 from cryptography.fernet import Fernet
 
 from debrid_hub import vault
-from debrid_hub.store import AddonStore, SecretStore
+from debrid_hub.store import AddonStore, DownloadStore, SecretStore
 
 
 def _legacy_write(data_dir, name, payload: bytes, key: bytes):
@@ -110,3 +110,30 @@ class TestMigration:
         key = Fernet.generate_key()
         _legacy_write(data_dir, "secrets.enc", b'{"torbox":"k"}', key)
         assert vault.status(data_dir)["files"] == {"secrets.enc": "legacy-fernet"}
+
+
+class TestAfterAnOlderImageRan:
+    """A Fernet version ran again on a store that was already post-quantum."""
+
+    def _legacy_key(self):
+        import base64, hashlib
+        return base64.urlsafe_b64encode(hashlib.sha256(b"pw").digest())
+
+    def test_download_queue_is_migrated_next_to_pq_keys(self, data_dir):
+        SecretStore(data_dir, "pw").set("torbox", "k")
+        _legacy_write(data_dir, "downloads.enc", b'[{"id":"d1","url":"https://x/SECRET"}]', self._legacy_key())
+        assert vault.migrate_legacy(data_dir, "pw") == ["downloads.enc"]
+        assert open(f"{data_dir}/downloads.enc", "rb").read()[:4] == b"DHQ2"
+        assert DownloadStore(data_dir, "pw").load() == [{"id": "d1", "url": "https://x/SECRET"}]
+        assert SecretStore(data_dir, "pw").load() == {"torbox": "k"}
+
+    def test_unreadable_queue_does_not_block_the_keys(self, data_dir):
+        SecretStore(data_dir, "pw").set("torbox", "k")
+        _legacy_write(data_dir, "downloads.enc", b"[]", Fernet.generate_key())
+        assert SecretStore(data_dir, "pw").load() == {"torbox": "k"}
+
+    def test_second_migration_keeps_the_first_backup(self, data_dir):
+        for value in (b"one", b"two"):
+            _legacy_write(data_dir, "secrets.enc", b'{"torbox":"' + value + b'"}', self._legacy_key())
+            assert SecretStore(data_dir, "pw").load() == {"torbox": value.decode()}
+        assert sorted(os.listdir(f"{data_dir}/legacy-backup")) == ["secrets.enc", "secrets.enc.1"]

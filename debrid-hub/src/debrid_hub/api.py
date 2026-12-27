@@ -79,14 +79,16 @@ class SetFolderRequest(BaseModel):
     )
     movies_dir: str | None = Field(default=None, description="Name of the movies subfolder (default 'Films').")
     series_dir: str | None = Field(default=None, description="Name of the series subfolder (default 'Series').")
-    movies_folder: str | None = Field(
-        default=None,
-        description="Dedicated folder for films (relative to the browse root), e.g. a mounted volume. Send null to clear it.",
-    )
-    series_folder: str | None = Field(
-        default=None,
-        description="Dedicated folder for series (relative to the browse root). Send null to clear it.",
-    )
+    films_folder: str | None = Field(default=None, description="Per-type root folder for movies (relative to the browse root). null clears it.")
+    series_folder: str | None = Field(default=None, description="Per-type root folder for series/anime/documentaries. null clears it.")
+    music_folder: str | None = Field(default=None, description="Per-type root folder for audio files (stored flat). null clears it.")
+    concurrency: int | None = Field(default=None, description="Simultaneous downloads (1-16), applied live.")
+
+
+class MoveRequest(BaseModel):
+    """Reorder one queued download: 'up' (towards the front) or 'down'."""
+
+    direction: str = Field(description="'up' or 'down'.")
 
 
 class CreateFolderRequest(BaseModel):
@@ -143,7 +145,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     # Unset, the folder is picked in the UI from anywhere on the server.
     browse_root = settings.download_dir or "/"
     locked = bool(settings.download_dir)
-    downloads = DownloadManager(browse_root, settings.download_concurrency)
+    _prefs0 = load_prefs(settings.data_dir)
+    downloads = DownloadManager(
+        browse_root,
+        _prefs0["concurrency"] or settings.download_concurrency,
+        data_dir=settings.data_dir or None,
+        secret_key=settings.secret_key,
+    )
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI):
@@ -328,49 +336,44 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     # DEBRID_HUB_DOWNLOAD_DIR if set (and confined to it), else the server's
     # filesystem root. See downloader.py.
 
-    def _current_folder() -> str | None:
-        saved = load_saved_folder(settings.data_dir)
-        if saved is not None:
-            try:
-                target = safe_subpath(browse_root, saved)
-                if target.is_dir():
-                    return saved
-            except FolderError:
-                pass
-        return "" if locked else None
-
-    def _kind_folder(kind: str) -> str | None:
-        """The dedicated folder for "movies" / "series": the one chosen in the UI, else the DEBRID_HUB_*_FOLDER
-        default. Only if it exists (a volume that failed to mount must not be silently recreated in the container)."""
-        saved = load_prefs(settings.data_dir)[f"{kind}_folder"]
-        for candidate in (saved, getattr(settings, f"{kind}_folder") or None):
-            if candidate is None:
-                continue
-            try:
-                target = safe_subpath(browse_root, candidate)
-            except FolderError:
-                continue
-            if target.is_dir():
-                return rel_of(browse_root, target)
+    def _valid_saved_folder(value: str | None) -> str | None:
+        """A saved folder pref, or None if unset / no longer on disk."""
+        if value is None:
+            return None
+        try:
+            if safe_subpath(browse_root, value).is_dir():
+                return value
+        except FolderError:
+            pass
         return None
 
-    def _organize_prefs() -> dict | None:
-        prefs = load_prefs(settings.data_dir)
-        if not prefs["organize"]:
-            return None
-        return {**prefs, "movies_folder": _kind_folder("movies"), "series_folder": _kind_folder("series")}
+    def _type_folders(prefs: dict) -> dict[str, str | None]:
+        """Per-type folders: the one picked in the app, else the DEBRID_HUB_MOVIES_FOLDER / _SERIES_FOLDER default.
+        Only if it exists: a volume that isn't mounted must not be recreated inside the container."""
+        env = {"films_folder": settings.movies_folder, "series_folder": settings.series_folder, "music_folder": ""}
+        out: dict[str, str | None] = {}
+        for key, default in env.items():
+            value = _valid_saved_folder(prefs[key])
+            if value is None and default:
+                path = Path(default)
+                if path.is_absolute() and path.is_relative_to(browse_root):  # "/downloads/movies" inside a locked root
+                    default = path.relative_to(browse_root).as_posix()
+                if _valid_saved_folder(default) is not None:
+                    value = rel_of(browse_root, safe_subpath(browse_root, default))
+            out[key] = value
+        return out
+
+    def _current_folder() -> str | None:
+        saved = _valid_saved_folder(load_saved_folder(settings.data_dir))
+        if saved is not None:
+            return saved
+        return "" if locked else None
 
     def _download_settings() -> dict:
         prefs = load_prefs(settings.data_dir)
         folder = _current_folder()
         persistent = is_persistent(safe_subpath(browse_root, folder)) if folder is not None else None
-        kinds = {}
-        for kind in ("movies", "series"):
-            rel = _kind_folder(kind)
-            kinds[f"{kind}_folder"] = rel
-            kinds[f"{kind}_persistent"] = is_persistent(safe_subpath(browse_root, rel)) if rel is not None else None
         return {
-            **kinds,
             "enabled": True,
             "locked": locked,
             "folder": folder,
@@ -378,6 +381,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             "organize": prefs["organize"],
             "movies_dir": prefs["movies_dir"],
             "series_dir": prefs["series_dir"],
+            **_type_folders(prefs),
+            "concurrency": downloads.concurrency,
         }
 
     @app.get("/api/download-folder", dependencies=[Depends(auth)])
@@ -392,14 +397,18 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     async def set_download_folder(body: SetFolderRequest):
         """Update any of the direct-download settings (saved in the data dir)."""
         updates: dict = {}
-        if body.folder is not None:
-            try:
-                target = safe_subpath(browse_root, body.folder)
-            except FolderError as exc:
-                raise HTTPException(status_code=400, detail=str(exc))
-            if not target.is_dir():
-                raise HTTPException(status_code=400, detail="Folder does not exist.")
-            updates["folder"] = rel_of(browse_root, target)
+        for key in ("folder", "films_folder", "series_folder", "music_folder"):
+            value = getattr(body, key)
+            if value is None and key != "folder" and key in body.model_fields_set:
+                updates[key] = None  # explicit null: back to <folder>/<Films|Series>
+            elif value is not None:
+                try:
+                    target = safe_subpath(browse_root, value)
+                except FolderError as exc:
+                    raise HTTPException(status_code=400, detail=str(exc))
+                if not target.is_dir():
+                    raise HTTPException(status_code=400, detail="Folder does not exist.")
+                updates[key] = rel_of(browse_root, target)
         if body.organize is not None:
             updates["organize"] = body.organize
         for key in ("movies_dir", "series_dir"):
@@ -409,22 +418,14 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 if not clean:
                     raise HTTPException(status_code=400, detail=f"Invalid folder name for {key}.")
                 updates[key] = clean
-        for key in ("movies_folder", "series_folder"):
-            if key not in body.model_fields_set:
-                continue
-            value = getattr(body, key)
-            if value is None:  # explicit null: back to <folder>/<Films|Series>
-                updates[key] = None
-                continue
-            try:
-                target = safe_subpath(browse_root, value)
-            except FolderError as exc:
-                raise HTTPException(status_code=400, detail=str(exc))
-            if not target.is_dir():
-                raise HTTPException(status_code=400, detail="Folder does not exist.")
-            updates[key] = rel_of(browse_root, target)
+        if body.concurrency is not None:
+            if not (1 <= body.concurrency <= 16):
+                raise HTTPException(status_code=400, detail="Concurrency must be between 1 and 16.")
+            updates["concurrency"] = body.concurrency
         if not updates:
             raise HTTPException(status_code=400, detail="Nothing to update.")
+        if "concurrency" in updates:
+            downloads.set_concurrency(updates["concurrency"])
         try:
             save_prefs(settings.data_dir, **updates)
         except OSError as exc:
@@ -461,12 +462,14 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         ids = body.ids or ([body.id] if body.id else None)
         if not ids:
             raise HTTPException(status_code=400, detail="Provide 'id' or 'ids'.")
-        organize = _organize_prefs()
+        prefs = load_prefs(settings.data_dir)
+        type_folders = _type_folders(prefs)
         folder = body.folder if body.folder is not None else _current_folder()
-        if folder is None and organize:  # no general folder: files that aren't a film/episode follow the films/series ones
-            folder = organize["movies_folder"] if organize["movies_folder"] is not None else organize["series_folder"]
         if folder is None:
-            raise HTTPException(status_code=400, detail="Choose a download folder first.")
+            if any(v is not None for v in type_folders.values()):
+                folder = ""     # per-type folders route everything; this is only the fallback root
+            else:
+                raise HTTPException(status_code=400, detail="Choose a download folder first.")
         try:
             target = safe_subpath(browse_root, folder)
         except FolderError as exc:
@@ -479,12 +482,16 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             names = {l.id: l.name for l in await agg.list_links()}
         except Exception:  # noqa: BLE001 -- names are only a nicety
             names = {}
+        organize = prefs if prefs["organize"] else None
+        route = {**type_folders, "fallback_folder": folder} if any(
+            v is not None for v in type_folders.values()
+        ) else None
         jobs: list[dict] = []
         errors: dict[str, str] = {}
         for link_id in ids:
             try:
                 url = await agg.resolve(link_id)
-                jobs.append(downloads.enqueue(url, folder, names.get(link_id), organize).to_dict())
+                jobs.append(downloads.enqueue(url, folder, names.get(link_id), organize, route=route).to_dict())
             except Exception as exc:  # noqa: BLE001
                 errors[link_id] = f"{type(exc).__name__}: {exc}"
         return {"ok": bool(jobs), "queued": len(jobs), "jobs": jobs, "errors": errors or None}
@@ -494,6 +501,50 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         if not await downloads.cancel(job_id):
             raise HTTPException(status_code=404, detail="Unknown download.")
         return {"ok": True, "job": downloads.get(job_id).to_dict()}
+
+    @app.post("/api/downloads/pause-all", dependencies=[Depends(auth)])
+    async def pause_all_downloads():
+        return {"ok": True, "paused": await downloads.pause_all()}
+
+    @app.post("/api/downloads/resume-all", dependencies=[Depends(auth)])
+    async def resume_all_downloads():
+        return {"ok": True, "resumed": downloads.resume_all()}
+
+    @app.post("/api/downloads/{job_id}/pause", dependencies=[Depends(auth)])
+    async def pause_download(job_id: str):
+        """Pause a queued/downloading job, keeping its partial file so it
+        can resume where it stopped."""
+        if downloads.get(job_id) is None:
+            raise HTTPException(status_code=404, detail="Unknown download.")
+        if not await downloads.pause(job_id):
+            raise HTTPException(status_code=409, detail="Download cannot be paused now.")
+        return {"ok": True, "job": downloads.get(job_id).to_dict()}
+
+    @app.post("/api/downloads/{job_id}/resume", dependencies=[Depends(auth)])
+    async def resume_download(job_id: str):
+        if downloads.get(job_id) is None:
+            raise HTTPException(status_code=404, detail="Unknown download.")
+        if not downloads.resume(job_id):
+            raise HTTPException(status_code=409, detail="Download cannot be resumed.")
+        return {"ok": True, "job": downloads.get(job_id).to_dict()}
+
+    @app.post("/api/downloads/{job_id}/retry", dependencies=[Depends(auth)])
+    async def retry_download(job_id: str):
+        if downloads.get(job_id) is None:
+            raise HTTPException(status_code=404, detail="Unknown download.")
+        if not downloads.retry(job_id):
+            raise HTTPException(status_code=409, detail="Only a failed or cancelled download can be retried.")
+        return {"ok": True, "job": downloads.get(job_id).to_dict()}
+
+    @app.post("/api/downloads/{job_id}/move", dependencies=[Depends(auth)])
+    async def move_download(job_id: str, body: MoveRequest):
+        if downloads.get(job_id) is None:
+            raise HTTPException(status_code=404, detail="Unknown download.")
+        if body.direction not in ("up", "down"):
+            raise HTTPException(status_code=400, detail="Direction must be 'up' or 'down'.")
+        if not downloads.move(job_id, body.direction):
+            raise HTTPException(status_code=409, detail="Download is already at that end of the queue.")
+        return {"ok": True, "jobs": downloads.jobs()}
 
     @app.delete("/api/downloads/{job_id}", dependencies=[Depends(auth)])
     async def remove_download(job_id: str, delete_file: bool = False):

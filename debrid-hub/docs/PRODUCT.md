@@ -246,7 +246,7 @@ manifest URLs (list/add/remove) — it never displays a stored URL back, matchin
 
 - Keys come from env vars (`DEBRID_REALDEBRID_TOKEN`, `DEBRID_ALLDEBRID_APIKEY`,
   `DEBRID_TORBOX_APIKEY`) **or** are saved at runtime, **encrypted at rest**
-  (Fernet/AES) under `DEBRID_HUB_DATA_DIR` via `store.py`.
+  (post-quantum hybrid, see `vault.py`) under `DEBRID_HUB_DATA_DIR` via `store.py`.
 - A runtime-saved key overrides the matching env var; deleting it falls back to the
   env var. Providers rebuild live (`Aggregator.reload()`), no restart.
 - Optional `DEBRID_HUB_API_KEY` protects the API/UI with a Bearer token.
@@ -266,7 +266,7 @@ file changes some other way while the server keeps running:
 
 - `debrid-hub config set/remove` executed against the same `DEBRID_HUB_DATA_DIR`
   (e.g. via `docker compose exec`) while `debrid-hub serve` is already up.
-- A `secrets.enc` + `secret.key` pair copied in from another host's data dir
+- A `secrets.enc` + `master.key` pair copied in from another host's data dir
   (e.g. to move the store, or to seed it before ever touching the UI).
 
 `POST /api/config/reload` (UI: the **⟳ Load** button next to Save in the Keys
@@ -286,7 +286,7 @@ vars and `PUT /api/config` entirely.
 | `DEBRID_HUB_CACHE_TTL` | `60` | seconds to cache the aggregated listing |
 | `DEBRID_HUB_TIMEOUT` | `30` | per-request HTTP timeout (s) |
 | `DEBRID_HUB_DATA_DIR` | `~/.config/debrid-hub` | encrypted credential store location |
-| `DEBRID_HUB_SECRET_KEY` | auto | master key for the store (else a generated `secret.key`) |
+| `DEBRID_HUB_SECRET_KEY` | auto | master key for the store (else a generated `master.key`) |
 | `DEBRID_HUB_WATCH_DIR` / `DEBRID_HUB_WATCH_CLEANUP_MINUTES` | — / `0` | JD2 FolderWatch drop folder + optional age-based purge |
 | `DEBRID_HUB_DOWNLOAD_DIR` | — | optional: lock direct downloads inside this folder. Unset, the folder is picked anywhere on the server in ⚙ Settings (saved in the data dir with the auto-sort options; `downloader.py`: `classify()` sorts into Films/<Title (Year)>/ and Series/<Show>/) |
 | `DEBRID_HUB_DOWNLOAD_CONCURRENCY` | `2` | how many direct downloads run at once |

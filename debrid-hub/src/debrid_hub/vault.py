@@ -46,7 +46,9 @@ MASTER_FILE = "master.key"
 SALT_FILE = "kdf.salt"
 LEGACY_KEY_FILE = "secret.key"
 LEGACY_DIR = "legacy-backup"
-STORE_FILES = ("secrets.enc", "addons.enc")
+STORE_FILES = ("secrets.enc", "addons.enc", "downloads.enc")
+# Losing the download queue is harmless: if it cannot be read it must not block access to the provider keys.
+_OPTIONAL_FILES = ("downloads.enc",)
 _KEY_PREFIX = "DHQ2-"
 
 
@@ -193,6 +195,15 @@ def legacy_present(data_dir: Path) -> bool:
     return any((data_dir / n).exists() and is_legacy((data_dir / n).read_bytes()) for n in STORE_FILES)
 
 
+def _backup_path(backup: Path, name: str) -> Path:
+    """Where to back `name` up without overwriting the backup of an earlier migration (an older version may have run
+    in between and written new Fernet files)."""
+    target, n = backup / name, 1
+    while target.exists():
+        target, n = backup / f"{name}.{n}", n + 1
+    return target
+
+
 def migrate_legacy(data_dir: Path | str, passphrase: str = "") -> list[str]:
     """Re-encrypt old Fernet stores as post-quantum ones. Idempotent, nothing is lost on failure: a file is replaced
     only after the new version has been written *and* read back. Returns the names of the files migrated."""
@@ -201,9 +212,9 @@ def migrate_legacy(data_dir: Path | str, passphrase: str = "") -> list[str]:
         return []
     todo = [n for n in STORE_FILES if (data_dir / n).exists() and is_legacy((data_dir / n).read_bytes())]
     migrated: list[str] = []
+    plain: dict[str, bytes] = {}
     if todo:
         fernets = _legacy_fernets(data_dir, passphrase)
-        plain: dict[str, bytes] = {}
         for name in todo:
             token = (data_dir / name).read_bytes()
             for f in fernets:
@@ -213,17 +224,22 @@ def migrate_legacy(data_dir: Path | str, passphrase: str = "") -> list[str]:
                 except InvalidToken:
                     continue
             else:
+                if name in _OPTIONAL_FILES:
+                    log.warning("%s was written with another key and cannot be migrated; left as is.", name)
+                    continue
                 raise DecryptError(
                     f"Cannot migrate {name} to post-quantum encryption: the old key was not found. Set "
                     f"DEBRID_HUB_SECRET_KEY to the passphrase used before, or delete {data_dir / name} to start over."
                 )
+    if plain:
         backup = data_dir / LEGACY_DIR
         backup.mkdir(parents=True, exist_ok=True)
         os.chmod(backup, 0o700)
         vault = open_vault(data_dir, passphrase)
-        for name in todo:
-            shutil.copy2(data_dir / name, backup / name)
-            _chmod_600(backup / name)
+        for name in plain:
+            saved = _backup_path(backup, name)
+            shutil.copy2(data_dir / name, saved)
+            _chmod_600(saved)
             blob = vault.seal(plain[name])
             if vault.open(blob) != plain[name]:  # read-back check before touching the original
                 raise DecryptError(f"Migration check failed for {name}; nothing was changed.")
@@ -235,7 +251,7 @@ def migrate_legacy(data_dir: Path | str, passphrase: str = "") -> list[str]:
         backup = data_dir / LEGACY_DIR
         backup.mkdir(parents=True, exist_ok=True)
         os.chmod(backup, 0o700)
-        shutil.move(str(key_path), str(backup / LEGACY_KEY_FILE))
+        shutil.move(str(key_path), str(_backup_path(backup, LEGACY_KEY_FILE)))
     if migrated:
         log.warning(
             "Credential store migrated to post-quantum encryption (ML-KEM-1024 + X25519, ChaCha20-Poly1305): %s. "

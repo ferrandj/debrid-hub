@@ -15,7 +15,7 @@ One place to see every link across your debrid accounts — **Real-Debrid, AllDe
 - **Manage downloads in place**: delete a single file, a whole season, or an entire series — or multi-select and delete in bulk — straight from the UI/CLI/API. Deletions hit each provider's own API.
 - Resolves the actual direct download URL on demand (links are metered/locked on some services, so this happens when you copy, not when you browse).
 - **JD2 tray**: tick several links, hit *Copy for JD2*, and every direct URL lands on your clipboard newline-separated. JDownloader2 monitors the clipboard by default, so it auto-catches them into the LinkGrabber — or just paste.
-- **Direct download to a folder**: set a folder on the server in ⚙ Settings, and **Download** makes the server download the files straight into it, auto-sorted into `Films/<Title (Year)>/` and `Series/<Show>/` — no JD2, no env var needed, with a live progress panel. See [Direct download to a folder](#direct-download-to-a-folder-no-jd2).
+- **Direct download to a folder**: set a folder on the server in ⚙ Settings, and **Download** makes the server download the files straight into it, auto-sorted into `Films/<Title (Year)>/` and `Series/<Show>/Season 01/` — or into separate per-type folders (movies / series / music) if you pick those — no JD2, no env var needed, with a dedicated Downloads tab (pause/resume, queue order, restart-safe). See [Direct download to a folder](#direct-download-to-a-folder-no-jd2).
 - **JD2 watch folder (alongside the clipboard, not instead of it)**: set `DEBRID_HUB_WATCH_DIR` to a folder mounted into the container and a second tray button, **Start Download**, appears next to Copy for JD2 — it writes a `.crawljob` file (JDownloader2's native link-container format, named after what you're downloading + a timestamp) straight into that folder, for JDownloader2's own **FolderWatch** extension to pick up. Optionally set `DEBRID_HUB_WATCH_CLEANUP_MINUTES` to auto-purge files from that folder once they're older than N minutes. See [JD2: clipboard or watch folder](#jd2-clipboard-or-watch-folder) below.
 - **Debug mode**: `?debug=true` on `/api/links`, `debrid-hub list --debug`, or the **🐛 Debug** button in the UI show the exact outbound request/response for every provider call that last listing made (secrets redacted) — for when a provider changes their API out from under you.
 - **Discover**: a separate tab that browses/searches content through **Stremio-protocol addons** you configure — metadata (posters, cast, descriptions) and, for debrid-integrated addons, sources you can push straight into a debrid account with one click. No Stremio app needed. See [Discover](#discover-content-via-stremio-addons) below.
@@ -103,13 +103,13 @@ curl -X POST localhost:8080/api/config/reload                       # or the ⟳
 providers used for listing/resolving/deleting only pick up a change on reload —
 that's what `POST /api/config/reload` (and the UI's **⟳ Load** button) is for.
 This is also how you move the store between hosts: copy `secrets.enc`,
-`addons.enc` and `master.key` (or `kdf.salt` when you use `DEBRID_HUB_SECRET_KEY`) from one
+`addons.enc`, `downloads.enc` and `master.key` (or `kdf.salt` when you use `DEBRID_HUB_SECRET_KEY`) from one
 `DEBRID_HUB_DATA_DIR` into another (same `DEBRID_HUB_SECRET_KEY`), then Load.
 
 ### Upgrading from an older version (automatic migration)
 
 Versions before the post-quantum store kept keys in Fernet (AES-128). The first
-start of the new version re-encrypts `secrets.enc` / `addons.enc` by itself — nothing
+start of the new version re-encrypts `secrets.enc` / `addons.enc` / `downloads.enc` by itself — nothing
 to type, same passphrase if you had one — and logs a line saying so. The old files
 and the old `secret.key` are kept in `DEBRID_HUB_DATA_DIR/legacy-backup/` as a safety
 net. Check that your keys still show up in ⚙ Keys, then:
@@ -193,7 +193,7 @@ the data dir, so every browser uses it):
   title, based on its name:
   ```
   <folder>/Films/Big Buck Bunny (2008)/Big.Buck.Bunny.2008.2160p.mkv
-  <folder>/Series/Pioneer One/Pioneer.One.S01E01.1080p.mkv     (all episodes together)
+  <folder>/Series/Pioneer One/Season 01/Pioneer.One.S01E01.1080p.mkv
   <folder>/ubuntu-24.04.iso                                    (non-video files: not sorted)
   ```
   Episodes are recognised the same way as the Library's series grouping
@@ -202,15 +202,27 @@ the data dir, so every browser uses it):
   (`Title (Year)`) or its first release tag (`1080p`, `WEB-DL`, `MULTI`…).
   An existing title folder that differs only by case is reused. The
   **Films** / **Series** folder names can be renamed there too.
+- **One folder per content type** (optional) — pick a **Movies**, **Series**
+  and **Music** folder and downloads route themselves: movies into
+  `<movies folder>/<Title (Year)>/`, episodes (series, anime and
+  documentaries alike — they're indistinguishable by filename) into
+  `<series folder>/<Show>/Season NN/`, audio files flat into the music
+  folder. A type left unset keeps the sort above.
 
-A **⬇ Downloads** button in the header (with a badge while anything is
-running) shows each download's progress, speed, status and destination.
-**Cancel** stops a download and deletes its partial file; on a finished one,
-**Delete file** removes it from disk, **Remove** just clears it from the
-list. Downloads run server-side, so they keep going if you close the page.
-Files are written as `<name>.part` and renamed only once complete; an
-existing file is never overwritten (`name (1).ext` instead). The job list
-lives in memory — it's reset on restart, the files are not.
+The **Downloads** tab (also reached from the **⬇ Downloads** header button,
+which badges while anything is running) is a full page: progress, speed,
+ETA and destination per job, **Pause** / **Resume** (a pause keeps the
+partial file and resume continues from it with an HTTP `Range` request),
+**Retry**, queue reordering (↑/↓), pause-all / resume-all, and a live
+**simultaneous downloads** setting. **Cancel** stops a download and deletes
+its partial file; on a finished one, **Delete file** removes it from disk,
+**Remove** just clears it from the list. Downloads run server-side, so they
+keep going if you close the page. Files are written as `<name>.part` and
+renamed only once complete; an existing file is never overwritten
+(`name (1).ext` instead). Jobs are persisted (URLs encrypted, like the
+provider keys) and restored on restart as `paused`, ready to resume —
+nothing restarts on its own. A **New UI** switch in the header opts into a
+more modern theme (display only, off by default, remembered per browser).
 
 **In Docker, mount the folder you want the files in**, otherwise they land
 inside the container and are lost the next time it's recreated (e.g. on
@@ -222,26 +234,20 @@ volumes:
   - /path/on/host/downloads:/downloads   # then pick /downloads in the app
 ```
 
-**Films and series in two different folders** — mount one volume for each and pick
-them in **⚙ Settings → Direct download** (*Movies destination* / *Series
-destination*), or preset them with env vars. Films then go to
-`<movies>/<Title (Year)>/`, episodes to `<series>/<Show>/`; the *download folder*
-only receives what is neither (zip, iso…). A kind without its own folder keeps the
-old behaviour (`<download folder>/Films` or `/Series`).
+**Films and series on two volumes** — mount one for each, then pick them in
+⚙ Settings (✕ goes back to the general folder) or preset them:
 
 ```yaml
 volumes:
   - /volume1/medias/movies:/movies
   - /volume1/medias/series:/series
-  - /volume1/medias/downloads:/downloads   # everything else (optional)
 environment:
-  DEBRID_HUB_MOVIES_FOLDER: "/movies"       # default for films (the app's choice overrides it)
+  DEBRID_HUB_MOVIES_FOLDER: "/movies"   # default; the app's choice overrides it
   DEBRID_HUB_SERIES_FOLDER: "/series"
 ```
 
-A folder that doesn't exist (volume not mounted) is ignored rather than created
-inside the container. With `DEBRID_HUB_DOWNLOAD_DIR` set, both folders must be
-inside it.
+A folder that doesn't exist (volume not mounted) is ignored, never created
+inside the container.
 
 Optional settings:
 
@@ -295,7 +301,9 @@ Base URL `http://host:8080`. If `DEBRID_HUB_API_KEY` is set, send `Authorization
 | POST | `/api/delete` | body `{"ids":["…"]}` (or `{"id":"…"}`) → delete from provider; per-id `{"ok":true}`/`{"error":…}` |
 | GET | `/api/watchfolder` | whether a JD2 watch folder is configured + its cleanup interval |
 | POST | `/api/watchfolder/drop` | body `{"ids":["…"], "name":"…"}` → resolve and write a `.crawljob` file into the watch folder |
-| GET / PUT | `/api/download-folder` | direct-download settings: destination folder (+ whether it's on a mounted volume), auto-sort on/off, Films/Series subfolder names, dedicated `movies_folder` / `series_folder` (`null` clears) |
+| GET / PUT | `/api/download-folder` | direct-download settings: destination folder (+ whether it's on a mounted volume), auto-sort on/off, Films/Series folder names, per-type folders (movies/series/music), simultaneous-downloads count |
+| POST | `/api/downloads/{id}/pause` · `/resume` · `/retry` · `/move` | pause (keeps the partial file) · resume (HTTP Range) · retry a failed/cancelled job · move in the queue (`{"direction":"up"\|"down"}`) |
+| POST | `/api/downloads/pause-all` · `/resume-all` | pause / resume every job |
 | GET | `/api/download-folders?path=…` | subfolders of `path` (relative to `/`, or to `DEBRID_HUB_DOWNLOAD_DIR` when set), for the folder picker |
 | POST | `/api/download-folders` | body `{"path":"Movies","name":"2026"}` → create a folder |
 | GET | `/api/downloads` | server-side download jobs with progress |
