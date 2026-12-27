@@ -1127,7 +1127,7 @@ const I18N = {
     scope_selection: ' from your selection', scope_this_season: ' from this season', scope_this_series: ' from this series', scope_this_film: ' from this movie', scope_ignored_items: ' from these ignored items',
     prompt_access_key: 'Access key for Debrid Hub{required}', prompt_required: ' (required)',
     season: 'Season', unit_season: 'season', unit_seasons: 'seasons', unit_ep: 'ep', unit_item: 'item', unit_items: 'items',
-    links_shown: '{n} of {total} links', unit_link: 'link', unit_links: 'links',
+    links_shown: '{n} of {total} links', translating: 'Translating…', unit_link: 'link', unit_links: 'links',
   },
   fr: {
     tagline: 'liste des liens → JDownloader2',
@@ -1253,7 +1253,7 @@ const I18N = {
     scope_selection: ' de votre sélection', scope_this_season: ' de cette saison', scope_this_series: ' de cette série', scope_this_film: ' de ce film', scope_ignored_items: ' de ces éléments ignorés',
     prompt_access_key: 'Clé d\'accès pour Debrid Hub{required}', prompt_required: ' (requise)',
     season: 'Saison', unit_season: 'saison', unit_seasons: 'saisons', unit_ep: 'ép', unit_item: 'élément', unit_items: 'éléments',
-    links_shown: '{n} sur {total} liens', unit_link: 'lien', unit_links: 'liens',
+    links_shown: '{n} sur {total} liens', translating: 'Traduction…', unit_link: 'lien', unit_links: 'liens',
   },
 };
 function detectLang(){
@@ -1292,6 +1292,30 @@ function setLang(lang){
   }
 }
 
+/* Texts sent by addons. Genres and usual catalog names: a word list. Summaries: translated by the
+   server when they are not in the chosen language; the original is shown if that fails. */
+const FR_LABELS={action:'Action', adventure:'Aventure', animation:'Animation', biography:'Biographie', comedy:'Comédie', crime:'Policier',
+  documentary:'Documentaire', drama:'Drame', family:'Famille', fantasy:'Fantastique', history:'Histoire', horror:'Horreur', music:'Musique',
+  musical:'Comédie musicale', mystery:'Mystère', romance:'Romance', 'sci-fi':'Science-fiction', 'science fiction':'Science-fiction',
+  'sci-fi & fantasy':'Science-fiction et fantastique', 'action & adventure':'Action et aventure', 'war & politics':'Guerre et politique',
+  short:'Court métrage', sport:'Sport', thriller:'Thriller', war:'Guerre', western:'Western', kids:'Enfants', news:'Actualités',
+  'reality-tv':'Téléréalité', reality:'Téléréalité', 'talk-show':'Débat', 'game-show':'Jeu télévisé', 'tv movie':'Téléfilm',
+  popular:'Populaires', new:'Nouveautés', featured:'À la une', trending:'Tendances', 'top rated':'Les mieux notés', latest:'Derniers ajouts'};
+function label(s){ return LANG==='fr' && FR_LABELS[String(s).trim().toLowerCase()] || s; }
+const TR=new Map();            // language + text -> {id, text (null while waiting)}
+function descHtml(text){
+  if(!text) return '';
+  const key=LANG+text; let e=TR.get(key);
+  if(!e){
+    TR.set(key, e={id:TR.size+1, text:null});
+    api('/api/translate',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({text:String(text).slice(0,5000), lang:LANG})})
+      .then(d=>d.text||text).catch(()=>text).then(done=>{
+        e.text=done;
+        document.querySelectorAll(`[data-tr="${e.id}"]`).forEach(el=>{ el.textContent=done; el.removeAttribute('data-tr'); });
+      });
+  }
+  return e.text!==null ? esc(e.text) : `<span data-tr="${e.id}">${esc(t('translating'))}</span>`;
+}
 function headers(){ const h={}; if(KEY()) h['Authorization']='Bearer '+KEY(); return h; }
 async function api(path, opts={}){
   const r = await fetch(path, {...opts, headers:{...headers(), ...(opts.headers||{})}});
@@ -2318,9 +2342,9 @@ function renderHero(){
   const el=$('#hero'), img=$('#sceneImg'), h=HERO, m=(h&&h.meta)||{};
   el.hidden=!h || DISC_FAV || !!$('#discoverQ').value.trim();
   if(!h) return;
-  const name=m.name||h.name, genres=[].concat(m.genres||m.genre||[]).slice(0,3).join(', ');
+  const name=m.name||h.name, genres=[].concat(m.genres||m.genre||[]).slice(0,3).map(label).join(', ');
   const line=[m.releaseInfo||h.year, m.runtime, genres].filter(Boolean).join(', ');
-  el.innerHTML=`<h1 class="${name.length>16?'long':''}">${esc(name)}</h1><p>${esc([line,m.description].filter(Boolean).join('. '))}</p>
+  el.innerHTML=`<h1 class="${name.length>16?'long':''}">${esc(name)}</h1><p>${[esc(line),descHtml(m.description)].filter(Boolean).join('. ')}</p>
     <div class="btns"><button class="primary" id="heroOpen">
       <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 3v12m-5-5 5 5 5-5M5 21h14"/></svg>${esc(t('hero_sources'))}</button>
       ${favBtnHtml(h.type, h.id, name, m.poster||h.poster, m.releaseInfo||h.year)}</div>`;
@@ -2439,7 +2463,7 @@ function discCardHtml(item, type){
 function discSectionsHtml(sections, offset){
   return sections.map((s,i)=>`
     <div class="disc-section">
-      <h3>${esc(s.addon_name)} <small>${esc(s.name)}</small></h3>
+      <h3>${esc(s.addon_name)} <small>${esc(label(s.name))}</small></h3>
       <div class="disc-row" id="discRow${offset+i}"><div class="state" style="padding:16px 0">${esc(t('loading'))}</div></div>
     </div>`).join('');
 }
@@ -2590,7 +2614,7 @@ function renderDetail(){
   const rating=meta?.imdbRating ? '★ '+meta.imdbRating : '';
   const runtime=meta?.runtime||'';
   const genresRaw=meta?.genres||meta?.genre||[];
-  const genres=Array.isArray(genresRaw)?genresRaw.join(', '):(genresRaw||'');
+  const genres=Array.isArray(genresRaw)?genresRaw.map(label).join(', '):(genresRaw||'');
   const castRaw = meta?.app_extras?.cast || (Array.isArray(meta?.cast) ? meta.cast.map(n=>({name:n})) : []);
   $('#detailBgWrap').innerHTML = bg ? `<img class="detail-bg" src="${esc(bg)}" alt=""/>` : '';
   const castHtml = castRaw.length ? `<div class="cast-row">${castRaw.slice(0,10).map(c=>`
@@ -2634,7 +2658,7 @@ function renderDetail(){
         <div class="detail-meta-line">${esc([year,runtime,rating,genres].filter(Boolean).join(' · '))}</div>
       </div>
     </div>
-    ${desc?`<p class="detail-desc">${esc(desc)}</p>`:''}
+    ${desc?`<p class="detail-desc">${descHtml(desc)}</p>`:''}
     ${castHtml}
     ${bodyHtml}`;
 }

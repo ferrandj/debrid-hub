@@ -3,6 +3,7 @@ from __future__ import annotations
 import logging
 from contextlib import asynccontextmanager
 from pathlib import Path
+from typing import Literal
 
 import httpx
 from fastapi import Depends, FastAPI, Header, HTTPException
@@ -28,6 +29,7 @@ from .aggregator import Aggregator, filter_sort
 from .config import Settings, get_settings
 from .discover import DiscoverHub
 from .store import UiPrefsStore
+from .translate import Translator
 
 _WEB = Path(__file__).parent / "web" / "index.html"
 _CONFIG_FIELDS = ("realdebrid", "alldebrid", "torbox")
@@ -117,6 +119,11 @@ class UiPrefsRequest(BaseModel):
     jd2: bool | None = Field(default=None, description="Offer the JDownloader 2 actions.")
 
 
+class TranslateRequest(BaseModel):
+    text: str = Field(max_length=5000, description="A film or series summary.")
+    lang: Literal["en", "fr"] = Field(description="Language wanted.")
+
+
 class AddAddonRequest(BaseModel):
     """A Stremio-protocol addon manifest URL to add, encrypted at rest. May
     embed a personal config token in the path -- never returned by any
@@ -150,6 +157,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         logging.getLogger("debrid_hub").error("Store migration failed: %s", exc)
     agg = Aggregator(settings)
     discover = DiscoverHub(settings)
+    translator = Translator()
     ui_prefs = UiPrefsStore(settings.data_dir)
     cleaner = watchfolder.WatchFolderCleaner(settings)
     # DEBRID_HUB_DOWNLOAD_DIR, when set, locks direct downloads inside it.
@@ -172,12 +180,14 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         await downloads.aclose()
         await agg.aclose()
         await discover.aclose()
+        translator.close()
 
     app = FastAPI(title="Debrid Hub", version="1.0.0", lifespan=lifespan)
     # Exposed for tests (e.g. injecting a mock transport into discover._client)
     # and introspection -- standard FastAPI pattern, not used by any route.
     app.state.agg = agg
     app.state.discover = discover
+    app.state.translator = translator
     app.state.downloads = downloads
 
     async def auth(authorization: str | None = Header(default=None)) -> None:
@@ -653,6 +663,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         if not q.strip():
             raise HTTPException(status_code=400, detail="Provide 'q'.")
         return {"items": await discover.search(q, type_=type)}
+
+    @app.post("/api/translate", dependencies=[Depends(auth)])
+    async def translate(body: TranslateRequest):
+        """A summary in the language of the interface, translated on this server. Returned
+        unchanged if it already is in that language or cannot be translated."""
+        return {"text": await translator.translate(body.text, body.lang)}
 
     @app.get("/api/discover/meta", dependencies=[Depends(auth)])
     async def discover_meta(type: str, id: str):

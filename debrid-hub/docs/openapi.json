@@ -1873,6 +1873,61 @@
         }
       }
     },
+    "/api/translate": {
+      "post": {
+        "summary": "Translate",
+        "description": "A summary in the language of the interface, translated on this server. Returned\nunchanged if it already is in that language or cannot be translated.",
+        "operationId": "translate_api_translate_post",
+        "parameters": [
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TranslateRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/discover/meta": {
       "get": {
         "summary": "Discover Meta",
@@ -2617,6 +2672,31 @@
         "type": "object",
         "title": "SetFolderRequest",
         "description": "Direct-download settings. Omit a field to leave it unchanged."
+      },
+      "TranslateRequest": {
+        "properties": {
+          "text": {
+            "type": "string",
+            "maxLength": 5000,
+            "title": "Text",
+            "description": "A film or series summary."
+          },
+          "lang": {
+            "type": "string",
+            "enum": [
+              "en",
+              "fr"
+            ],
+            "title": "Lang",
+            "description": "Language wanted."
+          }
+        },
+        "type": "object",
+        "required": [
+          "text",
+          "lang"
+        ],
+        "title": "TranslateRequest"
       },
       "TriggerRequest": {
         "properties": {

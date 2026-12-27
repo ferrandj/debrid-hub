@@ -378,6 +378,11 @@ Query: `type`, `id` (IMDb/TMDb/TVDB id, whatever the addon accepts).
 addon(s) return — commonly `description`, `cast`/`app_extras.cast`, `poster`,
 `background`, `landscapePoster`, `logo`, `genres`, `runtime`, `imdbRating`.
 
+### `POST /api/translate`
+Request: `{ "text": "…", "lang": "fr" }` (`en` or `fr`, 5000 characters at most).
+→ `{ "text": "…" }`, translated on the server, or unchanged if it already is in that
+language, is in another one, or the models are not installed.
+
 ### `GET /api/discover/streams`
 Stream/release options for one item, fanned out to every addon with a `stream`
 resource. Query: `type`, `id`. **Raw urls never appear here** — each stream

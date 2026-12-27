@@ -326,6 +326,7 @@ Base URL `http://host:8080`. If `DEBRID_HUB_API_KEY` is set, send `Authorization
 | POST | `/api/downloads/{id}/cancel` | cancel a running download (its partial file is deleted) |
 | DELETE | `/api/downloads/{id}` | forget a finished job (the file is kept) · `POST /api/downloads/clear` forgets all finished |
 | GET / POST / DELETE | `/api/addons` | list / add / remove content-discovery addons (encrypted, URL never returned) |
+| POST | `/api/translate` | a summary in English or French, translated on the server |
 | POST | `/api/addons/{id}/refresh` | ask an addon for its manifest again (e.g. after an error) |
 | GET / PUT | `/api/ui-prefs` | services shown and JDownloader 2 buttons |
 | GET | `/api/discover/catalogs` \| `/catalog` \| `/search` \| `/meta` \| `/streams` | browse, search, and fetch metadata/sources across configured addons |
@@ -373,6 +374,13 @@ push to that account with one click.
 - **Browse**: the **Discover** tab renders one row per (addon, catalog) —
   e.g. a per-streaming-service catalog addon gives you a Netflix row, a Hulu
   row, and so on, automatically, with no per-service code here.
+- **Summaries in your language**: a summary that is not in the language of the
+  interface (English or French) is translated **on your server**, with no key and
+  nothing sent outside. Genres too; titles stay as they are. The models (OPUS-MT,
+  Helsinki-NLP, CC-BY 4.0) are in the Docker image, about 470 MB, and use about
+  400 MB of memory while in use, freed after 10 minutes. Outside Docker:
+  `pip install ".[translate]"` and point `DEBRID_HUB_MODELS_DIR` at the models
+  (`en-fr/` and `fr-en/`, see the `Dockerfile`); without them the original is shown.
 - **Search**: searches every configured addon+catalog that supports it, in
   parallel, deduped.
 - **Sources → your debrid account**: click a result to see cast/description/

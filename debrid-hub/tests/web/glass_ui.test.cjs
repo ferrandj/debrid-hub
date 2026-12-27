@@ -13,7 +13,7 @@ function server() {
     link('t1', 'Tears.of.Steel.2012.2160p.mkv'), link('s1', 'Sintel.2010.2160p.WEB-DL.mkv'), link('s2', 'Sintel (2010) 1080p BluRay.mkv'),
     link('b1', 'Big.Buck.Bunny.2008.1080p.mkv', 'alldebrid'), link('iso', 'ubuntu-24.04.2-desktop-amd64.iso'),
   ];
-  const st = { prefs: { services: { realdebrid: true, alldebrid: true, torbox: true }, jd2: true }, puts: [],
+  const st = { prefs: { services: { realdebrid: true, alldebrid: true, torbox: true }, jd2: true }, puts: [], translations: [], trFails: false,
     addons: [{ id: 'a1', name: 'addon.example', resources: [], catalogs: [], pending: true, error: 'HTTP 500' }], storeError: null };
   st.fetch = (reqPath, opts = {}) => {
     const { pathname } = new URL(reqPath, 'http://localhost');
@@ -31,7 +31,8 @@ function server() {
     else if (pathname === '/api/addons') body = opts.method === 'POST' ? { addon: { id: 'n', pending: true, error: 'HTTP 500' } } : { addons: st.addons, store_error: st.storeError };
     else if (pathname === '/api/discover/catalogs') body = { sections: [{ addon_id: 'a', addon_name: 'Cine', type: 'movie', catalog_id: 'top', name: 'Top' }] };
     else if (pathname === '/api/discover/catalog') body = { items: [{ id: 'tt1', type: 'movie', name: 'Sintel <b>', poster: '', year: '2010' }] };
-    else if (pathname === '/api/discover/meta') body = { meta: { name: 'Sintel <b>', releaseInfo: '2010', runtime: '15 min', description: 'A dragon.', background: 'http://localhost/bg.jpg' } };
+    else if (pathname === '/api/discover/meta') body = { meta: { name: 'Sintel <b>', releaseInfo: '2010', runtime: '15 min', genres: ['Fantasy'], description: 'A dragon.', background: 'http://localhost/bg.jpg' } };
+    else if (pathname === '/api/translate') { const b = JSON.parse(opts.body); st.translations.push(b); if (st.trFails) return Promise.reject(new Error('down')); body = { text: b.lang === 'fr' ? 'Un <i>dragon</i>.' : b.text }; }
     else if (pathname === '/api/discover/streams') body = { streams: [] };
     else if (pathname === '/api/favorites') body = { favorites: [{ type: 'series', id: 'tt9', name: 'Fav Show' }] };
     return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve(body) });
@@ -49,9 +50,20 @@ async function run() {
   const top = i => [...qa('.g-sec')[i].querySelectorAll('.d0 .g-txt b')].map(e => e.textContent);
 
   suite.assert('glass is the default look', document.body.classList.contains('glass'));
-  await waitFor(() => q('#hero h1') && q('#hero').textContent.includes('dragon'));
+  await waitFor(() => q('#hero h1') && q('#hero').textContent.includes('Un <i>dragon</i>.'));
   suite.assert('first visit opens Discover with a featured title, escaped', !q('#discoverView').hidden && q('#hero h1').textContent === 'Sintel <b>');
   suite.assert('its picture becomes the backdrop', q('#sceneImg').getAttribute('src') === 'http://localhost/bg.jpg');
+  suite.assert('summary and genre are in the chosen language', q('#hero p').textContent === '2010, 15 min, Fantastique. Un <i>dragon</i>.');
+  q('#heroOpen').click();
+  await waitFor(() => q('.detail-desc'));
+  suite.assert('the detail reuses the translation', q('.detail-desc').textContent === 'Un <i>dragon</i>.' && st.translations.length === 1);
+  q('#detailClose').click();
+  st.trFails = true;
+  q('[data-lang="en"]').click();
+  await waitFor(() => q('#hero').textContent.includes('A dragon.'));
+  suite.assert('if translation fails the original is shown', q('#hero p').textContent === '2010, 15 min, Fantasy. A dragon.' && st.translations[1].lang === 'en');
+  q('[data-lang="fr"]').click();
+  await waitFor(() => q('#hero').textContent.includes('Un <i>dragon</i>.'));
   q('[data-seg="fav"]').click();
   suite.assert('Favorites segment shows favorites of every type, no hero', q('#discoverBody').textContent.includes('Fav Show') && q('#hero').hidden);
   q('[data-seg="movie"]').click();
