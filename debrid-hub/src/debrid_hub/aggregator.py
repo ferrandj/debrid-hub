@@ -12,7 +12,7 @@ from .providers.base import Provider
 from .providers.mock import Mock
 from .providers.realdebrid import RealDebrid
 from .providers.torbox import TorBox
-from .store import SecretStore, credential_status
+from .store import SecretStore, UiPrefsStore, credential_status
 
 _SORT_KEYS = {
     "name": lambda l: (l.name or "").lower(),
@@ -50,6 +50,9 @@ class Aggregator:
         self._store = store or SecretStore(settings.data_dir, settings.secret_key)
         self._client = httpx.AsyncClient(timeout=settings.request_timeout)
         self._providers: dict[str, Provider] = {}
+        # Services hidden in the settings: never listed or queried. They stay in
+        # _providers so that a download already started from one can still finish.
+        self.hidden: set[str] = UiPrefsStore(settings.data_dir).hidden()
         self._cache: list[DebridLink] | None = None
         self._cache_at = 0.0
         self.errors: dict[str, str] = {}
@@ -85,6 +88,14 @@ class Aggregator:
         self._cache = None
         self._cache_at = 0.0
 
+    def set_hidden(self, hidden: set[str]) -> None:
+        self.hidden = set(hidden)
+        self._cache = None
+        self._cache_at = 0.0
+
+    def _shown(self) -> dict[str, Provider]:
+        return {n: p for n, p in self._providers.items() if n not in self.hidden}
+
     def credential_status(self) -> list[dict]:
         """Per-provider config state (configured?, source), never the key value."""
         return credential_status(self.settings)
@@ -101,11 +112,11 @@ class Aggregator:
 
     @property
     def provider_names(self) -> list[str]:
-        return list(self._providers)
+        return list(self._shown())
 
     def provider_caps(self) -> dict[str, list[str]]:
         """Per-provider extra operations (e.g. {'torbox': ['delete']})."""
-        return {n: list(p.capabilities) for n, p in self._providers.items()}
+        return {n: list(p.capabilities) for n, p in self._shown().items()}
 
     async def list_links(self, force: bool = False, debug: bool = False) -> list[DebridLink]:
         if debug:
@@ -114,8 +125,10 @@ class Aggregator:
         if not force and self._cache is not None and now - self._cache_at < self.settings.cache_ttl:
             return self._cache
 
-        names = list(self._providers)
-        providers_list = list(self._providers.values())
+        hidden = self.hidden
+        shown = self._shown()
+        names = list(shown)
+        providers_list = list(shown.values())
         if debug:
             for p in providers_list:
                 p.debug = True
@@ -140,6 +153,8 @@ class Aggregator:
             for l in res:
                 l.id = l.compute_id()
                 links.append(l)
+        if hidden is not self.hidden:  # a service was shown or hidden meanwhile
+            return await self.list_links(force=force, debug=debug)
         self._cache, self._cache_at, self.errors = links, now, errors
         self.debug_logs = debug_logs
         return links
@@ -163,9 +178,10 @@ class Aggregator:
         self._cache_at = 0.0
 
     async def health(self) -> dict[str, bool]:
-        names = list(self._providers)
+        shown = self._shown()
+        names = list(shown)
         results = await asyncio.gather(
-            *(p.health() for p in self._providers.values()),
+            *(p.health() for p in shown.values()),
             return_exceptions=True,
         )
         return {n: (r is True) for n, r in zip(names, results)}

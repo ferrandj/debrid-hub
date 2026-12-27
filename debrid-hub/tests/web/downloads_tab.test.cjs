@@ -1,6 +1,5 @@
-// Downloads tab (full view, not a modal) + New UI switch: the tab lists
-// jobs with pause/resume/retry/move actions and an ETA; the header switch
-// toggles body.new-ui and persists in localStorage, off by default.
+// Downloads tab (full view, not a modal): the tab lists
+// jobs with pause/resume/retry/move actions and an ETA.
 const fs = require('fs');
 const path = require('path');
 const { loadPage, waitFor, Suite } = require('./_harness.cjs');
@@ -8,7 +7,7 @@ const { loadPage, waitFor, Suite } = require('./_harness.cjs');
 const FIXTURE = path.join(__dirname, 'fixtures', 'mock_links.json');
 
 async function run() {
-  const suite = new Suite('Downloads tab + New UI switch');
+  const suite = new Suite('Downloads tab');
   const data = JSON.parse(fs.readFileSync(FIXTURE, 'utf8'));
   const calls = [];
   const jobs = [
@@ -40,18 +39,6 @@ async function run() {
   const q = s => document.querySelector(s);
 
   await waitFor(() => q('.row .rsel'));
-
-  // New UI switch: present, off by default, toggling persists.
-  suite.assert('New UI switch exists in the header', !!q('#newUiToggle'));
-  suite.assert('New UI is off by default', !document.body.classList.contains('new-ui') && !q('#newUiToggle').checked);
-  q('#newUiToggle').click();
-  await waitFor(() => document.body.classList.contains('new-ui'));
-  suite.assert('switching on adds body.new-ui', true);
-  suite.assert('switch state persisted in localStorage', window.localStorage.getItem('debridhub_new_ui') === '1');
-  q('#newUiToggle').click();
-  await waitFor(() => !document.body.classList.contains('new-ui'));
-  suite.assert('switching off removes body.new-ui and persists 0',
-    window.localStorage.getItem('debridhub_new_ui') === '0');
 
   // Downloads tab.
   suite.assert('Downloads is a main view tab', !!q('#tabDownloads'));

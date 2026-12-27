@@ -3,7 +3,9 @@ from __future__ import annotations
 import datetime
 import hashlib
 import json
+import logging
 import os
+import shutil
 from pathlib import Path
 
 from . import vault
@@ -11,6 +13,8 @@ from . import vault
 # Provider credentials we manage in the encrypted store. These map onto the
 # matching env-var fields on Settings (see aggregator._build / credential_status).
 MANAGED: tuple[str, ...] = ("realdebrid", "alldebrid", "torbox")
+
+log = logging.getLogger("debrid_hub")
 
 _SECRETS_FILE = "secrets.enc"
 _ADDONS_FILE = "addons.enc"
@@ -28,9 +32,17 @@ def _vault(data_dir: Path, master_key: str) -> vault.Vault:
 def _write_encrypted(path: Path, v: vault.Vault, payload: bytes) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_suffix(".tmp")
-    tmp.write_bytes(v.seal(payload))
+    _write_synced(tmp, v.seal(payload))
     _chmod_600(tmp)
     os.replace(tmp, path)  # atomic on the same filesystem
+
+
+def _write_synced(path: Path, data: bytes) -> None:
+    """Write and flush to disk, so a power cut right after the rename cannot leave an empty file behind."""
+    with open(path, "wb") as f:
+        f.write(data)
+        f.flush()
+        os.fsync(f.fileno())
 
 
 def _chmod_600(path: Path) -> None:
@@ -132,11 +144,15 @@ class AddonStore:
     Entries are keyed by a stable id derived from the URL (sha256 prefix), so
     re-adding the same URL updates in place instead of duplicating, and so ids
     are safe to hand to the browser / put in a URL without leaking the addon URL.
+
+    The list is written twice (`addons.enc` and `addons.enc.bak`, both encrypted):
+    if the first one is ever damaged, the copy is used and put back in place.
     """
 
     def __init__(self, data_dir: str, master_key: str = "") -> None:
         self.dir = Path(data_dir).expanduser()
         self._path = self.dir / _ADDONS_FILE
+        self._backup = self.dir / (_ADDONS_FILE + ".bak")
         self._master_key = (master_key or "").strip()
         self._vault: vault.Vault | None = None
 
@@ -150,15 +166,43 @@ class AddonStore:
         return hashlib.sha256(url.strip().encode()).hexdigest()[:12]
 
     def load(self) -> dict[str, dict]:
-        """id -> {url, name, resources, types, catalogs}"""
-        raw = _read_encrypted(self._path, self._vault_obj(), "the addon store")
-        if raw is None:
+        """id -> {url, name, resources, types, catalogs}, plus `pending` / `error`
+        while an addon has not answered yet."""
+        try:
+            data = self._read(self._path)
+        except (RuntimeError, ValueError):
+            try:
+                data = self._read(self._backup)
+            except (RuntimeError, ValueError):
+                data = None
+            if data is None:
+                raise
+            log.warning("%s was damaged; the addon list was restored from its copy.", self._path)
+            os.replace(self._path, self._path.with_suffix(".damaged"))
+            self._save(data)
+            return data
+        if data is None:
             return {}
-        return json.loads(raw)
+        if not self._backup.exists():  # list written by an older version
+            try:
+                shutil.copy2(self._path, self._backup)
+            except OSError:
+                pass  # best effort: the list itself is fine
+        return data
+
+    def _read(self, path: Path) -> dict[str, dict] | None:
+        raw = _read_encrypted(path, self._vault_obj(), "the addon store")
+        if raw is None:
+            return None
+        data = json.loads(raw)
+        if not isinstance(data, dict):
+            raise ValueError("the addon store does not hold a list of addons")
+        return data
 
     def _save(self, data: dict[str, dict]) -> None:
         payload = json.dumps(data, separators=(",", ":")).encode()
         _write_encrypted(self._path, self._vault_obj(), payload)
+        _write_encrypted(self._backup, self._vault_obj(), payload)
 
     def upsert(self, url: str, meta: dict) -> str:
         """Store (or update) one addon entry. `meta` is whatever non-secret
@@ -270,6 +314,45 @@ class FavoritesStore:
         data = self.load()
         data.pop(self.make_key(type_, item_id), None)
         self._save(data)
+
+
+class UiPrefsStore:
+    """Which debrid services are shown and whether JDownloader 2 is offered.
+    Plain JSON in `<data_dir>/ui.json`: no secret in it. Hiding a service never
+    touches its API key."""
+
+    def __init__(self, data_dir: str) -> None:
+        self._path = Path(data_dir).expanduser() / "ui.json"
+
+    def load(self) -> dict:
+        try:
+            data = json.loads(self._path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            data = {}
+        if not isinstance(data, dict):
+            data = {}
+        saved = data.get("services") if isinstance(data.get("services"), dict) else {}
+        return {
+            "services": {n: saved.get(n) is not False for n in MANAGED},
+            "jd2": data.get("jd2") is not False,
+        }
+
+    def update(self, services: dict[str, bool] | None = None, jd2: bool | None = None) -> dict:
+        prefs = self.load()
+        for name, shown in (services or {}).items():
+            if name not in MANAGED:
+                raise KeyError(f"unknown provider '{name}'")
+            prefs["services"][name] = bool(shown)
+        if jd2 is not None:
+            prefs["jd2"] = jd2
+        self._path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = self._path.with_suffix(".tmp")
+        _write_synced(tmp, json.dumps(prefs).encode())
+        os.replace(tmp, self._path)
+        return prefs
+
+    def hidden(self) -> set[str]:
+        return {n for n, shown in self.load()["services"].items() if not shown}
 
 
 def credential_status(settings) -> list[dict]:

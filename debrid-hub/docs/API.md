@@ -71,6 +71,13 @@ mounted data directory from another host. → `{ "ok": true, "providers": […] 
 (same shape as `GET /api/config`). Also exposed as the **⟳ Load** button next to
 Save in the UI's Keys panel.
 
+### `GET /api/ui-prefs` · `PUT /api/ui-prefs`
+Services shown and JDownloader 2 buttons. A hidden service is not listed, queried or
+health-checked; its key is kept. `PUT` takes only what changes, an unknown service is a `400`.
+```json
+{ "services": { "realdebrid": false, "alldebrid": false, "torbox": true }, "jd2": false }
+```
+
 ### `GET /api/links`
 Aggregated, normalized listing.
 
@@ -321,11 +328,18 @@ Configured addons. Safe summaries only.
 ### `POST /api/addons`
 Add (or update, if the same URL is already stored) an addon by its manifest URL.
 Request (`AddAddonRequest`): `{ "url": "https://…/manifest.json" }`. The server
-fetches and validates the manifest before storing anything — a bad URL is a
-`400`, not a silently-stored broken entry.
+fetches the manifest: a wrong URL (404, not an addon) is a `400` and nothing is
+stored. If the addon is only down for now (5xx, 408, 425, 429, timeout), the URL is
+**kept** and the addon comes back with `"pending": true` and `"error": "HTTP 500"`;
+it is asked again in the background while the app is used. An addon already known
+keeps its catalogs and only gets the `error`.
 ```json
 { "ok": true, "addon": { "id": "…", "name": "…", "resources": […], "types": […], "catalogs": […] } }
 ```
+
+### `POST /api/addons/{addon_id}/refresh`
+Ask for the manifest again now. → `{ "ok": true, "addon": { … } }`, with `error` still
+set if it did not answer. Never removes the addon.
 
 ### `DELETE /api/addons/{addon_id}`
 Remove a stored addon. → `{ "ok": true }`

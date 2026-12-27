@@ -12,6 +12,26 @@ class AddonError(Exception):
     """A configured addon didn't behave like a valid Stremio-protocol addon."""
 
 
+def is_temporary(exc: Exception) -> bool:
+    """True when the addon may well work later (server error, rate limit, timeout,
+    unreachable), as opposed to a wrong URL (404, not a manifest, ...)."""
+    if isinstance(exc, httpx.HTTPStatusError):
+        code = exc.response.status_code
+        return code >= 500 or code in (408, 425, 429)
+    return isinstance(exc, httpx.TransportError) and not isinstance(exc, httpx.UnsupportedProtocol)
+
+
+def short_reason(exc: Exception) -> str:
+    """Why an addon failed, without its URL (which often embeds a personal token)."""
+    if isinstance(exc, httpx.HTTPStatusError):
+        return f"HTTP {exc.response.status_code}"
+    if isinstance(exc, httpx.TimeoutException):
+        return "timeout"
+    if isinstance(exc, httpx.HTTPError):
+        return "unreachable"
+    return "invalid manifest"
+
+
 def base_url(manifest_url: str) -> str:
     """Strip the trailing /manifest.json to get the base every other endpoint
     hangs off, per the protocol (https://github.com/Stremio/stremio-addon-sdk/

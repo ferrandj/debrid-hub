@@ -8,7 +8,9 @@ const { JSDOM, VirtualConsole } = require('jsdom');
 
 const HTML_PATH = path.join(__dirname, '..', '..', 'src', 'debrid_hub', 'web', 'index.html');
 
-function loadPage({ fetchImpl } = {}) {
+// `ui`: 'legacy' (the look most suites were written for) or 'glass' (the default for users).
+// `storage`: extra localStorage entries set before the page runs.
+function loadPage({ fetchImpl, ui = 'legacy', storage = {} } = {}) {
   const html = fs.readFileSync(HTML_PATH, 'utf8');
   const vc = new VirtualConsole();
   vc.on('jsdomError', e => console.log('  [jsdom error]', e.message.split('\n')[0]));
@@ -18,6 +20,9 @@ function loadPage({ fetchImpl } = {}) {
     url: 'http://localhost/',
     beforeParse(window) {
       if (fetchImpl) window.fetch = fetchImpl;
+      if (ui === 'legacy') window.localStorage.setItem('debridhub_ui', 'legacy');
+      for (const [k, v] of Object.entries(storage)) window.localStorage.setItem(k, v);
+      window.scrollTo = () => {};
       window.confirm = () => true; // auto-confirm destructive-action dialogs
       window.prompt = () => null;
       try {

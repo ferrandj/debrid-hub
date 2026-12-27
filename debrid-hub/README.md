@@ -103,7 +103,7 @@ curl -X POST localhost:8080/api/config/reload                       # or the ⟳
 providers used for listing/resolving/deleting only pick up a change on reload —
 that's what `POST /api/config/reload` (and the UI's **⟳ Load** button) is for.
 This is also how you move the store between hosts: copy `secrets.enc`,
-`addons.enc`, `downloads.enc` and `master.key` (or `kdf.salt` when you use `DEBRID_HUB_SECRET_KEY`) from one
+`addons.enc`, `addons.enc.bak`, `downloads.enc` and `master.key` (or `kdf.salt` when you use `DEBRID_HUB_SECRET_KEY`) from one
 `DEBRID_HUB_DATA_DIR` into another (same `DEBRID_HUB_SECRET_KEY`), then Load.
 
 ### Upgrading from an older version (automatic migration)
@@ -124,7 +124,7 @@ Optional, one line, worth doing once: put a passphrase in `DEBRID_HUB_SECRET_KEY
 first start of the new version and the migration uses it right away. Adding or
 changing it *after* the migration makes the existing store unreadable (the key
 changes): re-enter your provider keys in ⚙ Keys afterwards, or delete `secrets.enc`
-and `addons.enc` first.
+and `addons.enc` (with its copy `addons.enc.bak`) first.
 
 ## JD2: clipboard or watch folder
 
@@ -177,6 +177,22 @@ than that many minutes — handy so leftover/ignored drop files don't pile up.
 This only prunes by file age; JD2's own FolderWatch settings control whether
 *it* deletes/moves a file after successfully importing it.
 
+## Interface
+
+The default look is "liquid glass": Discover, Library and Downloads tabs, one
+search box, and a bottom bar on phones. The Library is split into **Series**,
+**Movies** and **Other files**, sorted by title; series unfold into seasons then
+episodes, and a movie present several times unfolds into its versions. The
+**Legacy UI** button (header, or ⚙ Settings on a phone) gives the previous
+interface back; the choice is kept in the browser.
+
+⚙ Settings also holds, saved on the server (`ui.json`):
+
+- **one switch per service** (Real-Debrid, AllDebrid, TorBox): a hidden service
+  disappears from the library, the filters, the sources and the key fields, and
+  is no longer called. Its key is kept, a download already running finishes;
+- **Send to JDownloader 2**: off leaves only the **Download** button.
+
 ## Direct download to a folder (no JD2)
 
 Want the files themselves, without JDownloader2 at all? Select links, then
@@ -221,8 +237,7 @@ keep going if you close the page. Files are written as `<name>.part` and
 renamed only once complete; an existing file is never overwritten
 (`name (1).ext` instead). Jobs are persisted (URLs encrypted, like the
 provider keys) and restored on restart as `paused`, ready to resume —
-nothing restarts on its own. A **New UI** switch in the header opts into a
-more modern theme (display only, off by default, remembered per browser).
+nothing restarts on its own.
 
 **In Docker, mount the folder you want the files in**, otherwise they land
 inside the container and are lost the next time it's recreated (e.g. on
@@ -311,6 +326,8 @@ Base URL `http://host:8080`. If `DEBRID_HUB_API_KEY` is set, send `Authorization
 | POST | `/api/downloads/{id}/cancel` | cancel a running download (its partial file is deleted) |
 | DELETE | `/api/downloads/{id}` | forget a finished job (the file is kept) · `POST /api/downloads/clear` forgets all finished |
 | GET / POST / DELETE | `/api/addons` | list / add / remove content-discovery addons (encrypted, URL never returned) |
+| POST | `/api/addons/{id}/refresh` | ask an addon for its manifest again (e.g. after an error) |
+| GET / PUT | `/api/ui-prefs` | services shown and JDownloader 2 buttons |
 | GET | `/api/discover/catalogs` \| `/catalog` \| `/search` \| `/meta` \| `/streams` | browse, search, and fetch metadata/sources across configured addons |
 | POST | `/api/discover/add` | resolve a chosen stream — for a debrid-integrated addon, adds it to the debrid account |
 | GET | `/health` | liveness |
@@ -347,8 +364,12 @@ sections and search; addons wired to a debrid account give you sources you can
 push to that account with one click.
 
 - **Add an extension**: **🧩 Extensions** → paste a `manifest.json` URL → Add.
-  The URL is validated (fetched + checked it's really an addon) before being
-  stored, **encrypted**, the same way as provider keys — it's never shown again.
+  The URL is fetched to check it's really an addon, then stored **encrypted**,
+  the same way as provider keys — it's never shown again.
+- **An addon that is down is never lost**: on a server error (5xx), a rate limit
+  or a timeout the URL is kept, marked as not answering, and asked again later
+  (or with **Retry**). A second encrypted copy of the list (`addons.enc.bak`)
+  is used if the first one gets damaged. Only you can remove an extension.
 - **Browse**: the **Discover** tab renders one row per (addon, catalog) —
   e.g. a per-streaming-service catalog addon gives you a Netflix row, a Hulu
   row, and so on, automatically, with no per-service code here.

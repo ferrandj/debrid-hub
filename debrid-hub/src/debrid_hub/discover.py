@@ -3,6 +3,8 @@ from __future__ import annotations
 import asyncio
 import base64
 import json
+import re
+import time
 from urllib.parse import urlparse
 
 import httpx
@@ -11,6 +13,23 @@ from . import addons
 from .config import Settings
 from .models import decode_id
 from .store import AddonStore, FavoritesStore
+
+
+# How often an addon that has not answered yet is asked again (while the app is in use).
+_RETRY_SECONDS = 60
+
+# Stream addons say which debrid account a source goes through in its name, e.g. "[TB+] Torrentio".
+_SERVICE_RX = {
+    "realdebrid": re.compile(r"\[RD\b[^\]]*\]|real-?\s?debrid", re.I),
+    "alldebrid": re.compile(r"\[AD\b[^\]]*\]|all-?\s?debrid", re.I),
+    "torbox": re.compile(r"\[TB\b[^\]]*\]|torbox", re.I),
+}
+
+
+def from_hidden_service(name: str, hidden: set[str]) -> bool:
+    """True if the source names only hidden services. A source that names none is kept."""
+    named = {s for s, rx in _SERVICE_RX.items() if rx.search(name or "")}
+    return bool(named) and named <= hidden
 
 
 def _encode_token(payload: dict) -> str:
@@ -41,6 +60,8 @@ class DiscoverHub:
         self._favorites = favorites or FavoritesStore(settings.data_dir)
         self._client = httpx.AsyncClient(timeout=settings.request_timeout)
         self.store_error: str = ""
+        self._retry_task: asyncio.Task | None = None
+        self._retry_at = 0.0
 
     # -- favorites ------------------------------------------------------
     def list_favorites(self) -> list[dict]:
@@ -67,11 +88,64 @@ class DiscoverHub:
         ]
 
     async def add_addon(self, manifest_url: str) -> dict:
+        """Store an addon. If it is only down for now (HTTP 500, timeout, ...) its URL
+        is kept anyway, marked `pending`, and asked again later."""
         manifest_url = manifest_url.strip()
-        manifest = await addons.fetch_manifest(self._client, manifest_url)
-        summary = addons.summarize_manifest(manifest)
+        if urlparse(manifest_url).scheme not in ("http", "https") or not urlparse(manifest_url).hostname:
+            raise addons.AddonError("The URL must start with https:// or http://")
+        try:
+            manifest = await addons.fetch_manifest(self._client, manifest_url)
+        except httpx.HTTPError as exc:
+            if not addons.is_temporary(exc):
+                raise
+            aid = self._store.make_id(manifest_url)
+            known = self._store.load().get(aid)
+            if known:  # already in the list: keep what we know about it
+                summary = {k: v for k, v in known.items() if k not in ("id", "url")}
+            else:
+                summary = {"name": urlparse(manifest_url).hostname, "description": "", "resources": [], "types": [],
+                           "catalogs": [], "pending": True}
+            summary["error"] = addons.short_reason(exc)
+        else:
+            summary = addons.summarize_manifest(manifest)
         aid = self._store.upsert(manifest_url, summary)
         return {"id": aid, **summary}
+
+    async def refresh_addon(self, addon_id: str) -> dict:
+        """Ask an addon for its manifest again. Whatever it answers, it stays in the list."""
+        url = self._store.get_url(addon_id)
+        if not url:
+            raise KeyError(f"unknown addon '{addon_id}'")
+        try:
+            summary = addons.summarize_manifest(await addons.fetch_manifest(self._client, url))
+        except (httpx.HTTPError, addons.AddonError) as exc:
+            entry = self._store.load().get(addon_id)
+            if entry is None:  # removed while we were asking
+                raise KeyError(f"unknown addon '{addon_id}'") from exc
+            summary = {k: v for k, v in entry.items() if k not in ("id", "url")}
+            summary["error"] = addons.short_reason(exc)
+        if self._store.get_url(addon_id) is None:
+            raise KeyError(f"unknown addon '{addon_id}'")
+        self._store.upsert(url, summary)
+        return {"id": addon_id, **summary}
+
+    def retry_pending(self) -> None:
+        """Ask the addons that never answered again, in the background."""
+        now = time.monotonic()
+        if (self._retry_task and not self._retry_task.done()) or now < self._retry_at:
+            return
+        try:
+            ids = [i for i, e in self._addons().items() if e.get("pending")]
+        except Exception:  # noqa: BLE001 -- unreadable store: reported by list_addons
+            return
+        if not ids:
+            return
+        self._retry_at = now + _RETRY_SECONDS
+
+        async def run() -> None:
+            await asyncio.gather(*(self.refresh_addon(i) for i in ids), return_exceptions=True)
+
+        self._retry_task = asyncio.create_task(run())
 
     def remove_addon(self, addon_id: str) -> None:
         self._store.delete(addon_id)
@@ -152,7 +226,7 @@ class DiscoverHub:
                     merged[k] = v
         return merged or None
 
-    async def streams(self, type_: str, item_id: str) -> list[dict]:
+    async def streams(self, type_: str, item_id: str, hidden: set[str] | None = None) -> list[dict]:
         """Query every addon with a `stream` resource in parallel. Each
         returned stream's real url is replaced with an opaque token (see
         trigger()) before this ever reaches the API/browser."""
@@ -171,6 +245,8 @@ class DiscoverHub:
                 url = s.get("url")
                 if not url:
                     continue  # some streams are magnet/infoHash-only, not a fetchable url -- skip for now
+                if hidden and from_hidden_service(s.get("name", ""), hidden):
+                    continue
                 bh = s.get("behaviorHints", {}) or {}
                 out.append(
                     {
@@ -202,6 +278,9 @@ class DiscoverHub:
         return await addons.trigger_stream(self._client, url)
 
     async def aclose(self) -> None:
+        if self._retry_task and not self._retry_task.done():
+            self._retry_task.cancel()
+            await asyncio.gather(self._retry_task, return_exceptions=True)
         await self._client.aclose()
 
 

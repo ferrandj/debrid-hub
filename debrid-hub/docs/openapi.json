@@ -49,6 +49,104 @@
         }
       }
     },
+    "/api/ui-prefs": {
+      "get": {
+        "summary": "Get Ui Prefs",
+        "description": "Which services are shown, and whether JDownloader 2 is offered.",
+        "operationId": "get_ui_prefs_api_ui_prefs_get",
+        "parameters": [
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "summary": "Set Ui Prefs",
+        "description": "Show or hide a service (hidden: not listed, not queried, key kept) or JDownloader 2.",
+        "operationId": "set_ui_prefs_api_ui_prefs_put",
+        "parameters": [
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UiPrefsRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/config": {
       "get": {
         "summary": "Get Config",
@@ -1457,6 +1555,60 @@
         }
       }
     },
+    "/api/addons/{addon_id}/refresh": {
+      "post": {
+        "summary": "Refresh Addon",
+        "description": "Ask an addon again. It stays in the list even if it still fails (see `error`).",
+        "operationId": "refresh_addon_api_addons__addon_id__refresh_post",
+        "parameters": [
+          {
+            "name": "addon_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Addon Id"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/addons/{addon_id}": {
       "delete": {
         "summary": "Remove Addon",
@@ -2479,6 +2631,40 @@
         ],
         "title": "TriggerRequest",
         "description": "An opaque stream token from GET /api/discover/streams."
+      },
+      "UiPrefsRequest": {
+        "properties": {
+          "services": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "type": "boolean"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Services",
+            "description": "Service name (realdebrid, alldebrid, torbox) -> shown or not. API keys are kept."
+          },
+          "jd2": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Jd2",
+            "description": "Offer the JDownloader 2 actions."
+          }
+        },
+        "type": "object",
+        "title": "UiPrefsRequest",
+        "description": "What the app shows. Omit a field to leave it unchanged."
       },
       "ValidationError": {
         "properties": {

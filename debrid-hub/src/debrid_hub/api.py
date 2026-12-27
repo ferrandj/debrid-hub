@@ -27,6 +27,7 @@ from .downloader import (
 from .aggregator import Aggregator, filter_sort
 from .config import Settings, get_settings
 from .discover import DiscoverHub
+from .store import UiPrefsStore
 
 _WEB = Path(__file__).parent / "web" / "index.html"
 _CONFIG_FIELDS = ("realdebrid", "alldebrid", "torbox")
@@ -107,6 +108,15 @@ class ConfigRequest(BaseModel):
     torbox: str | None = None
 
 
+class UiPrefsRequest(BaseModel):
+    """What the app shows. Omit a field to leave it unchanged."""
+
+    services: dict[str, bool] | None = Field(
+        default=None, description="Service name (realdebrid, alldebrid, torbox) -> shown or not. API keys are kept."
+    )
+    jd2: bool | None = Field(default=None, description="Offer the JDownloader 2 actions.")
+
+
 class AddAddonRequest(BaseModel):
     """A Stremio-protocol addon manifest URL to add, encrypted at rest. May
     embed a personal config token in the path -- never returned by any
@@ -140,6 +150,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         logging.getLogger("debrid_hub").error("Store migration failed: %s", exc)
     agg = Aggregator(settings)
     discover = DiscoverHub(settings)
+    ui_prefs = UiPrefsStore(settings.data_dir)
     cleaner = watchfolder.WatchFolderCleaner(settings)
     # DEBRID_HUB_DOWNLOAD_DIR, when set, locks direct downloads inside it.
     # Unset, the folder is picked in the UI from anywhere on the server.
@@ -188,6 +199,21 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 for n in agg.provider_names
             ],
         }
+
+    @app.get("/api/ui-prefs", dependencies=[Depends(auth)])
+    async def get_ui_prefs():
+        """Which services are shown, and whether JDownloader 2 is offered."""
+        return ui_prefs.load()
+
+    @app.put("/api/ui-prefs", dependencies=[Depends(auth)])
+    async def set_ui_prefs(body: UiPrefsRequest):
+        """Show or hide a service (hidden: not listed, not queried, key kept) or JDownloader 2."""
+        try:
+            prefs = ui_prefs.update(services=body.services, jd2=body.jd2)
+        except KeyError as exc:
+            raise HTTPException(status_code=400, detail=str(exc.args[0]))
+        agg.set_hidden(ui_prefs.hidden())
+        return {"ok": True, **prefs}
 
     @app.get("/api/config", dependencies=[Depends(auth)])
     async def get_config():
@@ -576,6 +602,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @app.get("/api/addons", dependencies=[Depends(auth)])
     async def list_addons():
         """Configured content-discovery addons. Never includes the manifest URL."""
+        discover.retry_pending()
         return {"addons": discover.list_addons(), "store_error": discover.store_error or None}
 
     @app.post("/api/addons", dependencies=[Depends(auth)])
@@ -585,10 +612,19 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         except addons_client.AddonError as exc:
             raise HTTPException(status_code=400, detail=str(exc))
         except httpx.HTTPError as exc:
-            raise HTTPException(status_code=400, detail=f"Could not reach that URL: {exc}")
+            raise HTTPException(
+                status_code=400, detail=f"Could not reach that URL: {addons_client.short_reason(exc)}")
         except Exception as exc:  # noqa: BLE001
             raise HTTPException(status_code=500, detail=f"{type(exc).__name__}: {exc}")
         return {"ok": True, "addon": result}
+
+    @app.post("/api/addons/{addon_id}/refresh", dependencies=[Depends(auth)])
+    async def refresh_addon(addon_id: str):
+        """Ask an addon again. It stays in the list even if it still fails (see `error`)."""
+        try:
+            return {"ok": True, "addon": await discover.refresh_addon(addon_id)}
+        except KeyError as exc:
+            raise HTTPException(status_code=404, detail=str(exc.args[0]))
 
     @app.delete("/api/addons/{addon_id}", dependencies=[Depends(auth)])
     async def remove_addon(addon_id: str):
@@ -599,6 +635,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     async def discover_catalogs():
         """Every (addon, catalog) pair -- what the Discover view renders as a
         browsable section, e.g. one per streaming service."""
+        discover.retry_pending()
         return {"sections": discover.catalog_sections()}
 
     @app.get("/api/discover/catalog", dependencies=[Depends(auth)])
@@ -626,7 +663,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @app.get("/api/discover/streams", dependencies=[Depends(auth)])
     async def discover_streams(type: str, id: str):
-        return {"streams": await discover.streams(type, id)}
+        return {"streams": await discover.streams(type, id, hidden=agg.hidden)}
 
     @app.get("/api/favorites", dependencies=[Depends(auth)])
     async def list_favorites():

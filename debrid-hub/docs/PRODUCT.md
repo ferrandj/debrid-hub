@@ -239,8 +239,15 @@ results grid. Clicking any poster opens a detail modal (`GET .../meta` +
 `GET .../streams` in parallel) showing description/cast/poster/background and a
 list of sources, each with an **Add** button that calls `POST
 /api/discover/add`. A separate **🧩 Extensions** settings modal manages addon
-manifest URLs (list/add/remove) — it never displays a stored URL back, matching
+manifest URLs (list/add/retry/remove) — it never displays a stored URL back, matching
 `GET /api/addons`.
+
+### Liquid glass and Legacy UI
+
+Both looks share the same page, elements and IDs. `body.glass` (default) turns on the
+glass styles and `renderGlass()`, which groups the library into series, movies and other
+files; "Legacy UI" removes the class. Fonts are embedded (Figtree, SIL OFL 1.1, licence in
+`docs/licenses/`), nothing is loaded from outside for the interface itself.
 
 ## Configuration & secrets
 
